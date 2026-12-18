@@ -426,6 +426,7 @@ function micClick() {
   phraseUsed = 0;
   startClock();
   const p = useLang ? dict.start({ language: 'fr' }) : dict.start();
+  if (dict.isBrowser) startMeter();
   // (la version navigateur ignore la langue : elle est réglée sur fr-FR)
   p.then(() => say('Je t\'écoute : dis la note.', ''))
    .catch(e => {
@@ -437,6 +438,29 @@ function micClick() {
    });
 }
 let useLang = true;
+// Indicateur de niveau : montre si le micro par défaut capte vraiment quelque chose
+let meter = null;
+async function startMeter() {
+  if (meter) return;
+  try {
+    unlockAudio();
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const an = ac.createAnalyser(); an.fftSize = 1024;
+    ac.createMediaStreamSource(stream).connect(an);
+    const buf = new Float32Array(an.fftSize);
+    const label = (stream.getAudioTracks()[0] || {}).label || 'micro par défaut';
+    $('lvlWrap').hidden = false; $('lvlName').textContent = 'Micro utilisé : ' + label;
+    let peak = 0;
+    meter = { stream, t: setInterval(() => {
+      an.getFloatTimeDomainData(buf);
+      let r = 0; for (const v of buf) r += v * v; r = Math.sqrt(r / buf.length);
+      peak = Math.max(peak * 0.9, r);
+      $('lvl').style.width = Math.min(100, peak * 400) + '%';
+    }, 60) };
+  } catch (e) { $('lvlWrap').hidden = false; $('lvlName').textContent = 'Impossible d\'ouvrir le micro : ' + (e.name || e); }
+}
+function stopMeter() { if (!meter) return; clearInterval(meter.t); meter.stream.getTracks().forEach(t => t.stop()); meter = null; $('lvl').style.width = '0%'; }
+
 // ---------- Mode piano : on joue la note, le micro reconnaît la hauteur ----------
 const noteMidi = n => 12 * (Math.floor(n.d / 7) + 1) + SEMI[n.d % 7] + n.alt;
 let pz = null; // { stream, an, buf, loop }
@@ -541,6 +565,7 @@ function browserDictation(SR) {
     return r;
   }
   return {
+    isBrowser: true,
     start() {
       want = true;
       try { rec = make(); rec.start(); setState('listening'); return Promise.resolve(); }
@@ -565,6 +590,7 @@ function browserDictation(SR) {
   dict.onFinal(({ text }) => handleText(text, true));
   dict.onState(({ state, reason }) => {
     setMicUI(state !== 'idle');
+    if (state === 'idle') stopMeter();
     if (state === 'idle' && reason === 'hidden') say('Micro coupé (page cachée). Appuie sur « Parler » pour reprendre.', '');
     if (state === 'idle' && reason === 'unavailable') { useLang = false; }
     if (state === 'idle' && reason === 'not_granted') say('Micro refusé. Autorise-le dans les réglages du navigateur, ou utilise les boutons.', 'bad');
