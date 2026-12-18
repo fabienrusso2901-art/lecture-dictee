@@ -29,7 +29,7 @@ const strip = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const W = {};
 const add = (v, ...ws) => ws.forEach(w => W[strip(w)] = v);
 add({ l: 0 }, 'do', 'dos', 'dot', 'doh', 'deau', 'dau', 'doux', 'dodo', 'daux');
-add({ l: 1 }, 'ré', 're', 'rai', 'raie', 'rais', 'rez', 'ray', 'rey', 'les', 'r', 'lait', 'laid', 'rêve', 'reh', 'rhé');
+add({ l: 1 }, 'ré', 're', 'rai', 'raie', 'rais', 'rez', 'ray', 'rey', 'les', 'r', 'lait', 'laid', 'rêve', 'reh', 'rhé', 'fait', 'faits', 'fais', 'fée', 'fées', 'fé', 'fay', 'ret', 'raid');
 add({ l: 2 }, 'mi', 'mie', 'mis', 'mit', 'mii', 'my', 'mee', 'mais', 'mes', 'met', 'mets', 'mai', 'mil', 'nid', 'ni', 'me', 'mimi', 'm', 'mie.', 'miel');
 add({ l: 3 }, 'fa', 'fat', 'fas', 'far', 'fah', 'phare', 'va', 'fard', 'fact', 'ça', 'sa', 'fae', 'fame', 'femme', 'fa.');
 add({ l: 4 }, 'sol', 'sole', 'sols', 'soles', 'saule', 'saules', 'solde', 'sold', 'soul', 'seule', 'sale', 'salle', 'sauls', 'saul', 'solo', 'sole.');
