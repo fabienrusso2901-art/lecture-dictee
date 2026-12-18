@@ -527,7 +527,7 @@ function browserDictation(SR) {
       if (interim) h.p.forEach(fn => fn({ text: interim }));
     };
     r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { want = false; setState('idle', 'not_granted'); } };
-    r.onend = () => { if (want) { try { rec = make(); rec.start(); } catch (e) { want = false; setState('idle', 'upstream_error'); } } else setState('idle', 'stopped'); };
+    r.onend = () => { if (!want) { setState('idle', 'stopped'); return; } try { r.start(); } catch (e) { try { rec = make(); rec.start(); } catch (e2) { want = false; setState('idle', 'upstream_error'); } } };
     return r;
   }
   return {

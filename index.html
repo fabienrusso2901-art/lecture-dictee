@@ -47,10 +47,10 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 #mic .dot{width:12px;height:12px;border-radius:50%;background:#fff}
 #mic.on .dot{animation:pulse 1s infinite}
 @keyframes pulse{50%{opacity:.25}}
-.pad{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+.pad{margin-top:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
 .pad h2,.card h2{font-size:15px;margin:0 0 8px;color:var(--mute);font-weight:600}
 .notes{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
-.notes button{font-weight:700;font-size:17px;padding:8px 2px;background:var(--chip)}
+.notes button{font-weight:700;font-size:20px;min-height:58px;padding:8px 2px;background:var(--chip)}
 .alts,.durs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
 .alts button,.durs button{flex:1 1 0;font-size:17px}
 button.arm{background:var(--band);color:#fff}
@@ -93,6 +93,12 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 </div></header>
 <main>
 <div class="sheet" id="sheet"><span class="tag" id="tag"></span><div id="staff" role="img" aria-label="Portée"></div></div>
+<div class="pad" id="pad">
+<h2 id="padTitle">Sans micro : touche l'altération si besoin, puis la note</h2>
+<div class="alts" id="alts"></div>
+<div class="durs" id="durs" hidden></div>
+<div class="notes" id="noteBtns"></div>
+</div>
 <div class="dict">
 <label for="say" id="sayLbl">Sur iPhone ou sans micro : touche ce champ, puis le micro du clavier, et dis les notes. Tu peux aussi les taper.</label>
 <div class="dictrow"><input id="say" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="ex. sol bémol"><button type="button" id="sayClr">Effacer</button></div>
@@ -116,12 +122,7 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 <div class="row" style="margin-top:10px"><button class="primary" id="again" type="button">Recommencer</button></div>
 </div>
 
-<div class="pad" id="pad">
-<h2 id="padTitle">Sans micro : touche l'altération si besoin, puis la note</h2>
-<div class="alts" id="alts"></div>
-<div class="durs" id="durs" hidden></div>
-<div class="notes" id="noteBtns"></div>
-</div>
+
 
 <details class="card" id="settings" open>
 <summary>Réglages</summary>
