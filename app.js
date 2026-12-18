@@ -526,7 +526,17 @@ function browserDictation(SR) {
       }
       if (interim) h.p.forEach(fn => fn({ text: interim }));
     };
-    r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { want = false; setState('idle', 'not_granted'); } };
+    r.onerror = e => {
+      const msg = {
+        'not-allowed': 'Micro bloqué pour cette page. Clique sur le cadenas (ou les « … » de l\'appli), puis Autorisations du site, et autorise le micro.',
+        'service-not-allowed': 'Le navigateur refuse la reconnaissance vocale. Essaie dans Chrome ou Edge, et autorise le micro.',
+        'audio-capture': 'Aucun micro trouvé. Vérifie que le micro est branché et choisi comme micro par défaut (paramètres du site, ou paramètres de Windows).',
+        'network': 'La reconnaissance vocale a besoin d\'Internet et n\'a pas pu joindre le service. Vérifie la connexion, ou essaie dans Chrome.',
+        'language-not-supported': 'Le français n\'est pas disponible pour la reconnaissance dans ce navigateur.'
+      }[e.error];
+      if (msg) { want = false; say(msg, 'bad'); setState('idle', 'error'); }
+    };
+    r.onaudiostart = () => say('Micro ouvert : dis la note.', '');
     r.onend = () => { if (!want) { setState('idle', 'stopped'); return; } try { r.start(); } catch (e) { try { rec = make(); rec.start(); } catch (e2) { want = false; setState('idle', 'upstream_error'); } } };
     return r;
   }
