@@ -30,8 +30,8 @@ const W = {};
 const add = (v, ...ws) => ws.forEach(w => W[strip(w)] = v);
 add({ l: 0 }, 'do', 'dos', 'dot', 'doh', 'deau', 'dau', 'doux', 'dodo', 'daux');
 add({ l: 1 }, 'ré', 're', 'rai', 'raie', 'rais', 'rez', 'ray', 'rey', 'les', 'r', 'lait', 'laid', 'rêve', 'reh', 'rhé');
-add({ l: 2 }, 'mi', 'mie', 'mis', 'mit', 'mii', 'my', 'mee', 'mais', 'mes', 'met', 'mets', 'mai', 'mil', 'nid', 'ni');
-add({ l: 3 }, 'fa', 'fat', 'fas', 'far', 'fah', 'phare', 'va', 'fard', 'fact');
+add({ l: 2 }, 'mi', 'mie', 'mis', 'mit', 'mii', 'my', 'mee', 'mais', 'mes', 'met', 'mets', 'mai', 'mil', 'nid', 'ni', 'me', 'mimi', 'm', 'mie.', 'miel');
+add({ l: 3 }, 'fa', 'fat', 'fas', 'far', 'fah', 'phare', 'va', 'fard', 'fact', 'ça', 'sa', 'fae', 'fame', 'femme', 'fa.');
 add({ l: 4 }, 'sol', 'sole', 'sols', 'soles', 'saule', 'saules', 'solde', 'sold', 'soul', 'seule', 'sale', 'salle', 'sauls', 'saul', 'solo', 'sole.');
 add({ l: 5 }, 'la', 'là', 'las', 'lah', 'lat', 'lac', 'lasse');
 add({ l: 6 }, 'si', 'scie', 'six', '6', 'ci', 'sis', 'sie', 'sit', 'see', 'cie', 'sy', 'scies');
@@ -86,7 +86,7 @@ let store = { settings: null, hist: [], miss: {} };
 try { const s = JSON.parse(localStorage.getItem(LS)); if (s) store = Object.assign(store, s); } catch (e) {}
 const save = () => { try { localStorage.setItem(LS, JSON.stringify(store)); } catch (e) {} };
 
-const DEFAULTS = { v2: true, sig: 0, mixKeys: false, mode: 'notes', clef: 'treble', ledger: '1', len: '20', accid: false, rhythm: false, reveal: true, sound: true, keys: [0, 1, 2, -1] };
+const DEFAULTS = { input: 'voice', octave: false, v2: true, sig: 0, mixKeys: false, mode: 'notes', clef: 'treble', ledger: '1', len: '20', accid: false, rhythm: false, reveal: true, sound: true, keys: [0, 1, 2, -1] };
 const S = Object.assign({}, DEFAULTS, store.settings || {});
 if (!S.v2) { S.v2 = true; S.sig = 0; S.mixKeys = false; if (S.clef === 'both') S.clef = 'treble'; } // clé et armure fixes par défaut
 
@@ -243,7 +243,7 @@ function draw() {
 let ac = null;
 function unlockAudio() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {} }
 function play(n) {
-  if (!run.cfg.sound || !ac) return;
+  if (!run.cfg.sound || !ac || run.cfg.input === 'piano') return;
   try {
     const midi = 12 * (Math.floor(n.d / 7) + 1) + SEMI[n.d % 7] + n.alt;
     const f = 440 * 2 ** ((midi - 69) / 12), t = ac.currentTime;
@@ -254,7 +254,7 @@ function play(n) {
 }
 
 // ---------- Réponses ----------
-function expected(n) { return { l: n.d % 7, a: n.alt, u: run.cfg.mode === 'line' && run.cfg.rhythm ? n.dur : null }; }
+function expected(n) { return { l: n.d % 7, a: n.alt, u: run.cfg.mode === 'line' && run.cfg.rhythm && run.cfg.input !== 'piano' ? n.dur : null }; }
 function judge(item, n) {
   const e = expected(n);
   const letterOk = item.l === e.l;
@@ -415,11 +415,12 @@ function handleText(text, final, slow) {
 function setMicUI(on) {
   listening = on;
   $('mic').classList.toggle('on', on);
-  $('micTxt').textContent = on ? 'J\'écoute… (arrêter)' : 'Parler';
+  $('micTxt').textContent = on ? 'J\'écoute… (arrêter)' : (S.input === 'piano' ? 'Écouter le piano' : 'Parler');
 }
 
 function micClick() {
   unlockAudio();
+  if (S.input === 'piano') { pianoClick(); return; }
   if (!dict) { say('La voix n\'est pas disponible ici. Utilise les boutons en dessous.', 'bad'); return; }
   if (dict.active()) { dict.stop().catch(() => {}); return; }
   phraseUsed = 0;
@@ -436,6 +437,79 @@ function micClick() {
    });
 }
 let useLang = true;
+// ---------- Mode piano : on joue la note, le micro reconnaît la hauteur ----------
+const noteMidi = n => 12 * (Math.floor(n.d / 7) + 1) + SEMI[n.d % 7] + n.alt;
+let pz = null; // { stream, an, buf, loop }
+function pitchOf(buf, sr) {
+  let n = buf.length, rms = 0;
+  for (let i = 0; i < n; i++) rms += buf[i] * buf[i];
+  rms = Math.sqrt(rms / n);
+  if (rms < pianoThresh) return [-1, rms];
+  let r1 = 0, r2 = n - 1; const th = 0.2 * Math.max(...buf.map(Math.abs));
+  for (let i = 0; i < n / 2; i++) if (Math.abs(buf[i]) < th) { r1 = i; break; }
+  for (let i = 1; i < n / 2; i++) if (Math.abs(buf[n - i]) < th) { r2 = n - i; break; }
+  const b = buf.slice(r1, r2); n = b.length;
+  const maxLag = Math.min(n - 1, Math.floor(sr / 50)), c = new Float32Array(maxLag + 2);
+  for (let lag = 0; lag <= maxLag + 1; lag++) { let sum = 0; for (let j = 0; j < n - lag; j++) sum += b[j] * b[j + lag]; c[lag] = sum; }
+  let d = 0; while (d < maxLag && c[d] > c[d + 1]) d++;
+  let mv = -1, mp = -1;
+  for (let i = d; i <= maxLag; i++) if (c[i] > mv) { mv = c[i]; mp = i; }
+  if (mp <= 0 || mv < 0.3 * c[0]) return [-1, rms];
+  const x1 = c[mp - 1], x2 = c[mp], x3 = c[mp + 1], a = (x1 + x3 - 2 * x2) / 2, bb = (x3 - x1) / 2;
+  const T = a ? mp - bb / (2 * a) : mp;
+  return [sr / T, rms];
+}
+let pianoThresh = 0.012;
+function pcName(pc, sig) {
+  const sharp = [[0, 0], [0, 1], [1, 0], [1, 1], [2, 0], [3, 0], [3, 1], [4, 0], [4, 1], [5, 0], [5, 1], [6, 0]];
+  const flat = [[0, 0], [1, -1], [1, 0], [2, -1], [2, 0], [3, 0], [4, -1], [4, 0], [5, -1], [5, 0], [6, -1], [6, 0]];
+  return (sig < 0 ? flat : sharp)[pc];
+}
+async function pianoClick() {
+  if (pz) { stopPiano(); return; }
+  try {
+    unlockAudio();
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const src = ac.createMediaStreamSource(stream), an = ac.createAnalyser();
+    an.fftSize = 2048; src.connect(an);
+    pz = { stream, an, buf: new Float32Array(an.fftSize), hist: [], armed: true, quiet: 0 };
+    pz.loop = setInterval(pianoTick, 45);
+    setMicUI(true); $('micTxt').textContent = 'J\'écoute le piano… (arrêter)';
+    startClock();
+    say('Joue la note sur ton piano.', '');
+  } catch (e) {
+    say('Micro refusé ou indisponible. Sur iPhone, ouvre la page dans Safari et autorise le micro.', 'bad');
+  }
+}
+function stopPiano() {
+  if (!pz) return;
+  clearInterval(pz.loop); pz.stream.getTracks().forEach(t => t.stop()); pz = null; setMicUI(false);
+}
+function pianoTick() {
+  if (!pz || !run || run.over) return;
+  pz.an.getFloatTimeDomainData(pz.buf);
+  const [f, rms] = pitchOf(Array.from(pz.buf), ac.sampleRate);
+  if (f < 0) { pz.quiet++; if (pz.quiet >= 3) { pz.armed = true; pz.hist = []; } return; }
+  pz.quiet = 0;
+  const midi = Math.round(69 + 12 * Math.log2(f / 440));
+  pz.hist.push(midi); if (pz.hist.length > 4) pz.hist.shift();
+  const stable = pz.hist.length >= 3 && pz.hist.slice(-3).every(m => m === midi);
+  if (!stable) return;
+  const n = current(); if (!n) return;
+  const want = noteMidi(n);
+  const [l, a] = pcName(((midi % 12) + 12) % 12, n.sig);
+  $('heard').textContent = `Entendu : ${NAMES[l]}${altWord(a)} ${Math.floor(midi / 12) - 2}`;
+  const ok = run.cfg.octave ? midi === want : (midi - want) % 12 === 0;
+  if (!pz.armed && midi === pz.lastJudged) return; // même note qui résonne encore : on attend
+  pz.armed = false; pz.lastJudged = midi;
+  if (ok) { pz.lastWrong = false; const e = expected(n); answer({ l: e.l, a: e.a === 0 ? null : e.a, u: e.u }); pz.hist = []; }
+  else {
+    pz.lastWrong = midi;
+    if ((midi - want) % 12 === 0) { say('Bonne note, mais pas à la bonne octave.', 'bad'); flash('bad'); return; }
+    answer({ l, a, u: null });
+  }
+}
+
 function browserDictation(SR) {
   const h = { p: [], f: [], s: [] };
   let rec = null, want = false, state = 'idle';
@@ -526,13 +600,13 @@ document.querySelector('.presets').addEventListener('click', e => {
 });
 
 function persist() { store.settings = S; save(); }
-['mode', 'clef', 'ledger', 'len'].forEach(id => { $(id).value = S[id]; $(id).addEventListener('change', () => { S[id] = $(id).value; persist(); renderPad(); newRun(); }); });
+['input', 'mode', 'clef', 'ledger', 'len'].forEach(id => { $(id).value = S[id]; $(id).addEventListener('change', () => { S[id] = $(id).value; if (id === 'input') { stopPiano(); if (dict && dict.active()) dict.stop().catch(() => {}); $('mic').hidden = false; $('micTxt').textContent = S.input === 'piano' ? 'Écouter le piano' : 'Parler'; } persist(); renderPad(); newRun(); }); });
 $('sig').innerHTML = KEYS.map(([s, t]) => `<option value="${s}">${t}${s ? ' (' + Math.abs(s) + (s > 0 ? '♯' : '♭') + ')' : ''}</option>`).join('');
 $('sig').value = S.sig;
 $('sig').addEventListener('change', () => { S.sig = +$('sig').value; persist(); newRun(); });
 $('mixKeys').checked = S.mixKeys; $('mixBox').hidden = !S.mixKeys; $('sig').disabled = S.mixKeys;
 $('mixKeys').addEventListener('change', () => { S.mixKeys = $('mixKeys').checked; $('mixBox').hidden = !S.mixKeys; $('sig').disabled = S.mixKeys; persist(); newRun(); });
-['accid', 'rhythm', 'reveal', 'sound'].forEach(id => { $(id).checked = S[id]; $(id).addEventListener('change', () => { S[id] = $(id).checked; persist(); renderPad(); if (id === 'accid' || id === 'rhythm') newRun(); else run.cfg[id] = S[id]; }); });
+['octave', 'accid', 'rhythm', 'reveal', 'sound'].forEach(id => { $(id).checked = S[id]; $(id).addEventListener('change', () => { S[id] = $(id).checked; persist(); renderPad(); if (id === 'accid' || id === 'rhythm') newRun(); else run.cfg[id] = S[id]; }); });
 
 $('mic').addEventListener('click', micClick);
 // Champ texte : marche avec la dictée du clavier de l'iPhone (ou en tapant)
@@ -559,7 +633,7 @@ document.addEventListener('keydown', e => {
 });
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => run && draw(), 200); });
 
-renderPad(); renderKeys(); renderSide();
+renderPad(); renderKeys(); renderSide(); setMicUI(false);
 newRun();
 if (!window.Vex) addEventListener('load', () => run && draw());
 

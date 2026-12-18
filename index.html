@@ -126,6 +126,8 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 <details class="card" id="settings" open>
 <summary>Réglages</summary>
 <div class="grid2">
+<div><label for="input">Je réponds</label>
+<select id="input"><option value="voice">En disant la note</option><option value="piano">En jouant la note au piano</option></select></div>
 <div><label for="mode">Exercice</label>
 <select id="mode"><option value="notes">Note par note</option><option value="line">Ligne de partition</option></select></div>
 <div><label for="clef">Clé</label>
@@ -137,6 +139,7 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 <div><label for="len">Longueur de la série</label>
 <select id="len"><option value="10">10 notes</option><option value="20">20 notes</option><option value="40">40 notes</option><option value="0">Sans fin</option></select></div>
 </div>
+<label class="check"><input type="checkbox" id="octave"> Mode piano : exiger la bonne octave</label>
 <label class="check"><input type="checkbox" id="accid"> Altérations accidentelles (♯ ♭ ♮ devant les notes)</label>
 <label class="check"><input type="checkbox" id="rhythm"> Dire aussi la figure : ronde, blanche, noire, croche, double croche (ligne de partition)</label>
 <label class="check"><input type="checkbox" id="reveal" checked> Donner la réponse après 2 erreurs</label>
