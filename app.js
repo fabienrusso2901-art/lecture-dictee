@@ -1,0 +1,533 @@
+{
+// ---------- Théorie ----------
+const NAMES = ['do', 'ré', 'mi', 'fa', 'sol', 'la', 'si'];
+const VF = ['c', 'd', 'e', 'f', 'g', 'a', 'b'];
+const SEMI = [0, 2, 4, 5, 7, 9, 11];
+const SHARPS = [3, 0, 4, 1, 5, 2, 6]; // fa do sol ré la mi si
+const FLATS = [6, 2, 5, 1, 4, 0, 3];  // si mi la ré sol do fa
+const KEYS = [
+  [0, 'Do / la m'], [1, 'Sol / mi m'], [2, 'Ré / si m'], [3, 'La / fa♯ m'], [4, 'Mi / do♯ m'], [5, 'Si / sol♯ m'], [6, 'Fa♯ / ré♯ m'], [7, 'Do♯ / la♯ m'],
+  [-1, 'Fa / ré m'], [-2, 'Si♭ / sol m'], [-3, 'Mi♭ / do m'], [-4, 'La♭ / fa m'], [-5, 'Ré♭ / si♭ m'], [-6, 'Sol♭ / mi♭ m'], [-7, 'Do♭ / la♭ m']
+];
+const VFKEY = { '-7': 'Cb', '-6': 'Gb', '-5': 'Db', '-4': 'Ab', '-3': 'Eb', '-2': 'Bb', '-1': 'F', 0: 'C', 1: 'G', 2: 'D', 3: 'A', 4: 'E', 5: 'B', 6: 'F#', 7: 'C#' };
+const BASE = { treble: 30, bass: 18 }; // diatonique de la ligne du bas (mi4 / sol2)
+const DURS = [['w', 'ronde'], ['h', 'blanche'], ['q', 'noire'], ['8', 'croche'], ['16', 'double croche']];
+const DURNAME = Object.fromEntries(DURS);
+
+const keyAlter = (sig, letter) =>
+  sig > 0 && SHARPS.slice(0, sig).includes(letter) ? 1 :
+  sig < 0 && FLATS.slice(0, -sig).includes(letter) ? -1 : 0;
+const altWord = a => a === 1 ? ' dièse' : a === -1 ? ' bémol' : '';
+const sigText = sig => sig === 0 ? 'aucune altération à la clé' :
+  (sig > 0 ? `${sig} dièse${sig > 1 ? 's' : ''} : ` + SHARPS.slice(0, sig).map(l => NAMES[l]).join(', ')
+           : `${-sig} bémol${sig < -1 ? 's' : ''} : ` + FLATS.slice(0, -sig).map(l => NAMES[l]).join(', '));
+const noteName = n => NAMES[n.d % 7] + altWord(n.alt);
+const octFr = d => Math.floor(d / 7) - 1; // convention française : do central = do3
+
+// ---------- Reconnaissance des mots ----------
+const strip = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const W = {};
+const add = (v, ...ws) => ws.forEach(w => W[strip(w)] = v);
+add({ l: 0 }, 'do', 'dos', 'dot', 'doh', 'deau', 'dau');
+add({ l: 1 }, 'ré', 're', 'rai', 'raie', 'rais', 'rez', 'ray', 'rey', 'les', 'r');
+add({ l: 2 }, 'mi', 'mie', 'mis', 'mit', 'mii', 'my', 'mee');
+add({ l: 3 }, 'fa', 'fat', 'fas', 'far', 'fah', 'phare');
+add({ l: 4 }, 'sol', 'sole', 'sols', 'soles', 'saule', 'saules', 'solde', 'sold', 'soul');
+add({ l: 5 }, 'la', 'là', 'las', 'lah', 'lat');
+add({ l: 6 }, 'si', 'scie', 'six', '6', 'ci', 'sis', 'sie', 'sit', 'see');
+add({ a: 1 }, 'dièse', 'dièses', 'dièze', 'dièzes', 'diez', 'dies', '#', '♯');
+add({ a: -1 }, 'bémol', 'bémols', 'bémole', 'bémoles', 'bémolle', 'bémolles', 'bemoll', 'bmol', '♭', 'b');
+add({ a: 0 }, 'bécarre', 'bécarres', 'bécar', 'bécard', 'bécart', 'bécare', 'pécard', 'bécquart', 'becquart', 'naturel', '♮');
+add({ u: 'w' }, 'ronde', 'rondes', 'rond', 'ronds');
+add({ u: 'h' }, 'blanche', 'blanches', 'blanc', 'blancs');
+add({ u: 'q' }, 'noire', 'noires', 'noir', 'noirs');
+add({ u: '8' }, 'croche', 'croches', 'crochet', 'crochets', 'cloche', 'cloches');
+add({ dbl: 1 }, 'double', 'doubles', 'doublecroche', 'doublecroches');
+
+function parse(text) {
+  let t = strip(text.toLowerCase())
+    .replace(/d'eau/g, 'do').replace(/[’'`\-–_.,;:!?«»"()]/g, ' ')
+    .replace(/([a-z])([#♯♭♮])/g, '$1 $2')
+    .replace(/\bbe\s+mol/g, 'bemol').replace(/\bb\s+mol/g, 'bemol').replace(/\bbe\s+car+e?\b/g, 'becarre');
+  const toks = t.split(/\s+/).filter(Boolean);
+  const items = [];
+  let cur = null;
+  for (let i = 0; i < toks.length; i++) {
+    const w = W[toks[i]];
+    if (!w) continue;
+    if ('l' in w) {
+      // « b » seul ne compte comme bémol qu'après une note ; « r » seul est trop ambigu en tête
+      cur = { l: w.l, a: null, u: null, dblPending: false };
+      items.push(cur);
+    } else if (!cur) continue;
+    else if ('a' in w) { if (cur.a === null) cur.a = w.a; }
+    else if ('dbl' in w) {
+      if (toks[i].startsWith('doublecroche')) cur.u = '16'; else cur.dblPending = true;
+    } else if ('u' in w) {
+      if (w.u === '8' && cur.dblPending) cur.u = '16'; else if (cur.u === null) cur.u = w.u;
+      cur.dblPending = false;
+    }
+  }
+  return items;
+}
+
+// ---------- État ----------
+const LS = 'lecture-dictee-v1';
+let store = { settings: null, hist: [], miss: {} };
+try { const s = JSON.parse(localStorage.getItem(LS)); if (s) store = Object.assign(store, s); } catch (e) {}
+const save = () => { try { localStorage.setItem(LS, JSON.stringify(store)); } catch (e) {} };
+
+const DEFAULTS = { v2: true, sig: 0, mixKeys: false, mode: 'notes', clef: 'treble', ledger: '1', len: '20', accid: false, rhythm: false, reveal: true, sound: true, keys: [0, 1, 2, -1] };
+const S = Object.assign({}, DEFAULTS, store.settings || {});
+if (!S.v2) { S.v2 = true; S.sig = 0; S.mixKeys = false; if (S.clef === 'both') S.clef = 'treble'; } // clé et armure fixes par défaut
+
+const $ = id => document.getElementById(id);
+const rnd = n => Math.floor(Math.random() * n);
+const pick = a => a[rnd(a.length)];
+
+let run; // série en cours
+let pending = { a: null, u: null }; // boutons
+
+function newRun() {
+  run = {
+    cfg: JSON.parse(JSON.stringify(S)), total: +S.len, done: 0, first: 0, errors: 0,
+    t0: 0, t1: 0, line: null, idx: 0, triesHere: 0, block: 0, sig: 0, clef: 'treble', last: null, over: false
+  };
+  $('result').classList.remove('show');
+  nextLineOrNote(true);
+  hud();
+}
+
+// ---------- Génération ----------
+function range(ledger) { const k = +ledger; return [-1 - 2 * k, 9 + 2 * k]; }
+
+function chooseClef() { return run.cfg.clef === 'both' ? pick(['treble', 'bass']) : run.cfg.clef; }
+function chooseSig() { if (!run.cfg.mixKeys) return run.cfg.sig; const ks = run.cfg.keys.length ? run.cfg.keys : [0]; return pick(ks); }
+
+function makeNote(clef, sig, p, macc, dur) {
+  const d = BASE[clef] + p, l = d % 7;
+  const cur = (macc && d in macc) ? macc[d] : keyAlter(sig, l);
+  let alt = cur, sign = null;
+  if (run.cfg.accid && Math.random() < 0.22) {
+    alt = pick([-1, 0, 1].filter(x => x !== cur));
+    sign = alt === 1 ? '#' : alt === -1 ? 'b' : 'n';
+    if (macc) macc[d] = alt;
+  }
+  return { d, p, alt, sign, clef, sig, dur: dur || 'w', state: 'todo' };
+}
+
+function rhythmMeasure() {
+  // cellules d'un temps ou plus, pour que les croches se groupent proprement
+  for (;;) {
+    const out = []; let beats = 0;
+    while (beats < 4) {
+      const left = 4 - beats, opts = [];
+      if (left === 4 && Math.random() < 0.5) opts.push(['w']);
+      if (left >= 2 && beats % 2 === 0) opts.push(['h'], ['h'], ['h']);
+      opts.push(['q'], ['q'], ['q'], ['q'], ['8', '8'], ['8', '8'], ['8', '8'], ['16', '16', '16', '16'], ['8', '16', '16']);
+      const c = pick(opts);
+      out.push(...c);
+      beats += c[0] === 'w' ? 4 : c[0] === 'h' ? 2 : 1;
+    }
+    if (out.length <= 5) return out;
+  }
+}
+
+function makeLine() {
+  const clef = chooseClef(), sig = chooseSig(), [lo, hi] = range(run.cfg.ledger);
+  const rh = run.cfg.rhythm;
+  const nm = ($('staff').clientWidth || 800) < 520 ? 1 : 2; // une mesure par ligne sur téléphone
+  const measures = Array.from({ length: nm }, () => rh ? rhythmMeasure() : ['q', 'q', 'q', 'q']);
+  const notes = []; let p = lo + rnd(hi - lo + 1);
+  measures.forEach((m, mi) => {
+    const macc = {};
+    m.forEach(dur => {
+      let step = pick([-1, 1, -2, 2, -1, 1, -3, 3, -4, 4, 0]);
+      if (Math.random() < 0.15) p = lo + rnd(hi - lo + 1); else p = Math.min(hi, Math.max(lo, p + step));
+      const n = makeNote(clef, sig, p, macc, dur); n.m = mi; notes.push(n);
+    });
+  });
+  return { clef, sig, notes };
+}
+
+function makeSingle() {
+  if (run.block % 5 === 0 || run.cfg.clef === 'both') {
+    if (run.block % 5 === 0) run.sig = chooseSig();
+    run.clef = chooseClef();
+  }
+  run.block++;
+  const [lo, hi] = range(run.cfg.ledger);
+  let n;
+  do { n = makeNote(run.clef, run.sig, lo + rnd(hi - lo + 1), null, 'w'); }
+  while (run.last && n.d === run.last.d && n.clef === run.last.clef && hi > lo);
+  run.last = n;
+  return { clef: run.clef, sig: run.sig, notes: [n] };
+}
+
+function nextLineOrNote(first) {
+  run.line = run.cfg.mode === 'line' ? makeLine() : makeSingle();
+  run.idx = 0; run.triesHere = 0;
+  run.line.notes[0].state = 'cur';
+  draw();
+  $('hint').textContent = '';
+  if (!first) setTag();
+}
+
+const current = () => run.line && run.line.notes[run.idx];
+
+// ---------- Dessin ----------
+function setTag() {
+  const l = run.line;
+  const k = KEYS.find(x => x[0] === l.sig);
+  $('tag').textContent = (l.clef === 'treble' ? 'Clé de sol' : 'Clé de fa') + (run.cfg.mixKeys ? '' : ' · ' + k[1]);
+}
+
+function draw() {
+  setTag();
+  const VFl = window.Vex && Vex.Flow;
+  const box = $('staff');
+  box.innerHTML = '';
+  if (!VFl) { box.textContent = 'Chargement de la partition…'; return; }
+  const l = run.line, line = run.cfg.mode === 'line';
+  const one = line && !l.notes.some(n => n.m === 1);
+  const W = line ? (one ? 400 : 620) : 230, H = 180;
+  const r = new VFl.Renderer(box, VFl.Renderer.Backends.SVG);
+  r.resize(W, H);
+  const ctx = r.getContext();
+  const st = new VFl.Stave(6, 28, W - 14);
+  st.addClef(l.clef).addKeySignature(VFKEY[l.sig]);
+  if (line && run.cfg.rhythm) st.addTimeSignature('4/4');
+  st.setContext(ctx).draw();
+  const col = { todo: '#171a2b', cur: '#e8452c', ok: '#13936f', bad: '#e8452c' };
+  const tick = [];
+  l.notes.forEach((n, i) => {
+    if (i > 0 && n.m !== l.notes[i - 1].m) tick.push(new VFl.BarNote());
+    const sn = new VFl.StaveNote({ keys: [VF[n.d % 7] + '/' + Math.floor(n.d / 7)], duration: n.dur, clef: l.clef, auto_stem: true });
+    if (n.sign) sn.addModifier(new VFl.Accidental(n.sign), 0);
+    const c = col[n.state] || col.todo;
+    sn.setStyle({ fillStyle: c, strokeStyle: c });
+    sn.setLedgerLineStyle && sn.setLedgerLineStyle({ strokeStyle: '#171a2b' });
+    tick.push(sn);
+  });
+  if (line) {
+    const notesOnly = tick.filter(t => !(t instanceof VFl.BarNote));
+    const beams = run.cfg.rhythm ? VFl.Beam.generateBeams(notesOnly, { groups: [new VFl.Fraction(1, 4)] }) : [];
+    VFl.Formatter.FormatAndDraw(ctx, st, tick);
+    beams.forEach(b => b.setContext(ctx).draw());
+  } else {
+    const v = new VFl.Voice({ num_beats: 4, beat_value: 4 }).setMode(VFl.Voice.Mode.SOFT).addTickables(tick);
+    new VFl.Formatter().joinVoices([v]).format([v], W - st.getNoteStartX() - 40);
+    // centrer la note dans l'espace libre
+    const sx = st.getNoteStartX(), free = W - 14 - sx;
+    tick[0].setXShift(free / 2 - 30);
+    v.draw(ctx, st);
+  }
+  const svg = box.querySelector('svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.removeAttribute('width'); svg.removeAttribute('height'); svg.style.width = '100%'; svg.style.height = 'auto';
+  svg.style.maxHeight = line ? '' : '190px';
+  svg.style.margin = '0 auto';
+  box.setAttribute('aria-label', run.cfg.mode === 'line' ? 'Ligne de partition' : 'Note sur la portée');
+}
+
+// ---------- Son ----------
+let ac = null;
+function unlockAudio() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {} }
+function play(n) {
+  if (!run.cfg.sound || !ac) return;
+  try {
+    const midi = 12 * (Math.floor(n.d / 7) + 1) + SEMI[n.d % 7] + n.alt;
+    const f = 440 * 2 ** ((midi - 69) / 12), t = ac.currentTime;
+    const g = ac.createGain(); g.connect(ac.destination);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
+    [1, 2, 3].forEach((h, i) => { const o = ac.createOscillator(); o.type = i ? 'sine' : 'triangle'; o.frequency.value = f * h; const gg = ac.createGain(); gg.gain.value = [1, .3, .12][i]; o.connect(gg).connect(g); o.start(t); o.stop(t + 1.15); });
+  } catch (e) {}
+}
+
+// ---------- Réponses ----------
+function expected(n) { return { l: n.d % 7, a: n.alt, u: run.cfg.mode === 'line' && run.cfg.rhythm ? n.dur : null }; }
+function judge(item, n) {
+  const e = expected(n);
+  const letterOk = item.l === e.l;
+  const accOk = e.a === 0 ? (item.a === null || item.a === 0) : item.a === e.a;
+  const durOk = e.u === null || item.u === e.u;
+  return { letterOk, accOk, durOk, ok: letterOk && accOk && durOk, missingDur: e.u !== null && item.u === null };
+}
+const fullName = n => noteName(n) + (run.cfg.mode === 'line' && run.cfg.rhythm ? ' ' + DURNAME[n.dur] : '');
+
+function startClock() { if (!run.t0) run.t0 = performance.now(); }
+
+function answer(item) {
+  if (!run || run.over) return 'ignored';
+  const n = current(); if (!n) return 'ignored';
+  startClock();
+  const j = judge(item, n);
+  if (j.ok) {
+    if (run.triesHere === 0) run.first++;
+    run.done++;
+    n.state = 'ok'; play(n);
+    flash('ok'); say(`Oui : ${fullName(n)}`, 'ok');
+    advance();
+    return 'ok';
+  }
+  if (j.letterOk && j.accOk && j.missingDur) { say('Bonne note. Et la figure ?', ''); return 'partial'; }
+  run.triesHere++; run.errors++;
+  const label = `${noteName(n)} · ${n.clef === 'treble' ? 'clé de sol' : 'clé de fa'} (${NAMES[n.d % 7]}${octFr(n.d)})`;
+  store.miss[label] = (store.miss[label] || 0) + (run.triesHere === 1 ? 1 : 0); save();
+  flash('bad');
+  const said = NAMES[item.l] + (item.a === 1 ? ' dièse' : item.a === -1 ? ' bémol' : item.a === 0 ? ' bécarre' : '') + (item.u ? ' ' + DURNAME[item.u] : '');
+  let why = '';
+  if (j.letterOk && !j.accOk) why = n.sign ? ' Regarde le signe devant la note.' : ` Regarde l'armure.`;
+  else if (j.letterOk && j.accOk && !j.durOk) why = ' La note est juste, pas la figure.';
+  say(`Non, pas ${said}.${why}`, 'bad');
+  const hints = [];
+  if (j.letterOk && !j.accOk && !n.sign) hints.push('Armure : ' + sigText(n.sig) + '.');
+  if (run.cfg.reveal && run.triesHere >= 2) hints.push(`Réponse : ${fullName(n)}. Dis-la pour continuer.`);
+  $('hint').textContent = hints.join(' ');
+  hud();
+  return 'bad';
+}
+
+function advance() {
+  const l = run.line;
+  if (run.total && run.done >= run.total) { finish(); return; }
+  if (run.idx + 1 < l.notes.length) {
+    run.idx++; run.triesHere = 0; l.notes[run.idx].state = 'cur'; $('hint').textContent = ''; draw();
+  } else nextLineOrNote();
+  hud();
+}
+
+function skip() {
+  if (!run || run.over) return;
+  startClock();
+  const n = current(); if (!n) return;
+  run.errors++; run.done++; n.state = 'bad';
+  if (run.triesHere === 0) { const label = `${noteName(n)} · ${n.clef === 'treble' ? 'clé de sol' : 'clé de fa'} (${NAMES[n.d % 7]}${octFr(n.d)})`; store.miss[label] = (store.miss[label] || 0) + 1; save(); }
+  say(`C'était ${fullName(n)}.`, 'bad');
+  run.triesHere = 1; // ne compte pas comme juste du 1er coup
+  advance();
+}
+
+let flashT;
+function flash(k) { const s = $('sheet'); s.classList.remove('ok', 'bad'); void s.offsetWidth; s.classList.add(k); clearTimeout(flashT); flashT = setTimeout(() => s.classList.remove(k), 400); }
+function say(t, k) { const m = $('msg'); m.textContent = t; m.className = k || ''; }
+
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function elapsed() { return run.t0 ? ((run.t1 || performance.now()) - run.t0) / 1000 : 0; }
+function hud() {
+  $('sCount').textContent = run.total ? `${run.done}/${run.total}` : `${run.done}`;
+  $('sFirst').textContent = run.done ? Math.round(100 * run.first / run.done) + ' %' : '–';
+  $('sErr').textContent = run.errors;
+  $('sTime').textContent = fmt(elapsed());
+}
+setInterval(() => run && !run.over && hud(), 500);
+
+function finish() {
+  run.over = true; run.t1 = performance.now(); hud();
+  const secs = elapsed(), per = secs / run.done, pct = Math.round(100 * run.first / run.done);
+  const c = run.cfg;
+  const cfgTxt = [c.mode === 'line' ? 'partition' : 'notes', c.clef === 'both' ? 'sol+fa' : c.clef === 'treble' ? 'sol' : 'fa', c.accid ? 'altér.' : '', c.rhythm && c.mode === 'line' ? 'rythme' : ''].filter(Boolean).join(' · ');
+  const prev = store.hist.filter(h => h.cfg === cfgTxt);
+  const best = prev.length ? Math.min(...prev.map(h => h.per)) : null;
+  const d = new Date();
+  store.hist.push({ date: `${d.getDate()}/${d.getMonth() + 1}`, cfg: cfgTxt, n: run.done, pct, per: +per.toFixed(2) });
+  store.hist = store.hist.slice(-30); save();
+  $('resBig').innerHTML = [[fmt(secs), 'temps total'], [per.toFixed(1) + ' s', 'par note'], [pct + ' %', 'justes du 1er coup'], [run.errors, 'erreurs']]
+    .map(([a, b]) => `<span><b>${a}</b>${b}</span>`).join('');
+  $('resMsg').textContent = best === null ? 'Première série avec ces réglages : c\'est ta référence.' :
+    per < best ? `Nouveau record pour ces réglages (avant : ${best.toFixed(1)} s par note).` : `Ton record avec ces réglages : ${best.toFixed(1)} s par note.`;
+  $('result').classList.add('show');
+  say('Série terminée. Bravo pour la régularité !', 'ok');
+  renderSide();
+  $('result').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function renderSide() {
+  const h = store.hist.slice(-10).reverse();
+  if (h.length) {
+    const mx = Math.max(...h.map(x => x.per), 1);
+    $('hist').innerHTML = h.map(x => `<div title="${x.cfg}"><span>${x.date} · ${x.pct} %</span><span class="bar" style="width:${Math.max(4, 100 * x.per / mx)}%"></span><span>${x.per.toFixed(1)} s</span></div>`).join('') +
+      '<span class="small">Plus la barre est courte, plus tu lis vite.</span>';
+  }
+  const m = Object.entries(store.miss).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  $('miss').innerHTML = m.length ? m.map(([k, v]) => `<li>${k} : ${v} fois</li>`).join('') : '<li class="small">Pas encore de données.</li>';
+}
+
+// ---------- Dictée ----------
+let dict = null, phraseUsed = 0, timer = null, listening = false;
+
+function handleText(text, final, slow) {
+  clearTimeout(timer);
+  $('heard').textContent = text.trim() ? `J'entends : « ${text.trim()} »` : $('heard').textContent;
+  const items = parse(text);
+  for (let i = phraseUsed; i < items.length; i++) {
+    const it = items[i], complete = final || i < items.length - 1;
+    const n = current(); if (!n || run.over) return;
+    const j = judge(it, n);
+    if (complete || j.ok && (it.a !== null || expected(n).a !== 0) && (expected(n).u === null || it.u !== null)) {
+      phraseUsed = i + 1;
+      answer(it);
+      continue;
+    }
+    // incomplet : on attend un peu la suite (« sol » … « bémol »)
+    const wait = (j.ok ? 450 : 800) * (slow ? 2.5 : 1);
+    timer = setTimeout(() => { if (phraseUsed <= i) { phraseUsed = i + 1; answer(it); } }, wait);
+    return;
+  }
+  if (final) phraseUsed = 0;
+}
+
+function setMicUI(on) {
+  listening = on;
+  $('mic').classList.toggle('on', on);
+  $('micTxt').textContent = on ? 'J\'écoute… (arrêter)' : 'Parler';
+}
+
+function micClick() {
+  unlockAudio();
+  if (!dict) { say('La voix n\'est pas disponible ici. Utilise les boutons en dessous.', 'bad'); return; }
+  if (dict.active()) { dict.stop().catch(() => {}); return; }
+  phraseUsed = 0;
+  startClock();
+  const p = useLang ? dict.start({ language: 'fr' }) : dict.start();
+  // (la version navigateur ignore la langue : elle est réglée sur fr-FR)
+  p.then(() => say('Je t\'écoute : dis la note.', ''))
+   .catch(e => {
+     const c = e && e.code;
+     if (c === 'unavailable' && useLang) { useLang = false; say('Réessaie : appuie encore sur « Parler ».', 'bad'); }
+     else if (c === 'not_granted') say('Micro refusé. Tu peux l\'autoriser dans le menu Permissions de la page, ou utiliser les boutons.', 'bad');
+     else if (c === 'rate_limited') say('Le micro est occupé, réessaie dans un instant.', 'bad');
+     else if (c !== 'stopped' && c !== 'dismissed') say('Le micro n\'a pas démarré. Réessaie ou utilise les boutons.', 'bad');
+   });
+}
+let useLang = true;
+function browserDictation(SR) {
+  const h = { p: [], f: [], s: [] };
+  let rec = null, want = false, state = 'idle';
+  const setState = (st, reason) => { state = st; h.s.forEach(fn => fn({ state: st, reason })); };
+  function make() {
+    const r = new SR();
+    r.lang = 'fr-FR'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+    r.onresult = e => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const t = e.results[i][0].transcript;
+        if (e.results[i].isFinal) { h.p.forEach(fn => fn({ text: '' })); h.f.forEach(fn => fn({ text: t })); }
+        else interim += t;
+      }
+      if (interim) h.p.forEach(fn => fn({ text: interim }));
+    };
+    r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { want = false; setState('idle', 'not_granted'); } };
+    r.onend = () => { if (want) { try { rec = make(); rec.start(); } catch (e) { want = false; setState('idle', 'upstream_error'); } } else setState('idle', 'stopped'); };
+    return r;
+  }
+  return {
+    start() {
+      want = true;
+      try { rec = make(); rec.start(); setState('listening'); return Promise.resolve(); }
+      catch (e) { want = false; setState('idle', 'upstream_error'); return Promise.reject({ code: 'upstream_error' }); }
+    },
+    stop() { want = false; try { rec && rec.stop(); } catch (e) {} return Promise.resolve(); },
+    active() { return state !== 'idle'; },
+    onPartial(fn) { h.p.push(fn); }, onFinal(fn) { h.f.push(fn); }, onState(fn) { h.s.push(fn); }
+  };
+}
+
+
+(async () => {
+  // Hors de claude.ai (page autonome), on utilise la reconnaissance vocale du navigateur (Safari iPhone compris)
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (SR && window.top === window && !(window.claude && window.claude.use)) dict = browserDictation(SR);
+  else try {
+    dict = window.claude && window.claude.use ? await window.claude.use('dictation') : null;
+  } catch (e) { dict = null; }
+  if (!dict) { $('mic').hidden = true; say('Dis la note dans le champ (micro du clavier), ou touche les boutons.', ''); $('micNote').textContent = 'Le bouton « Parler » n\'existe pas dans ce navigateur ou cette application (iPhone, Safari, appli Claude). Utilise le champ sous la portée avec le micro du clavier, ou les boutons. Sur ordinateur, Chrome ou Edge donnent le bouton « Parler ».'; return; }
+  dict.onPartial(({ text }) => { if (text) handleText(text, false); });
+  dict.onFinal(({ text }) => handleText(text, true));
+  dict.onState(({ state, reason }) => {
+    setMicUI(state !== 'idle');
+    if (state === 'idle' && reason === 'hidden') say('Micro coupé (page cachée). Appuie sur « Parler » pour reprendre.', '');
+    if (state === 'idle' && reason === 'unavailable') { useLang = false; }
+    if (state === 'idle' && reason === 'not_granted') say('Micro refusé. Autorise-le dans les réglages du navigateur, ou utilise les boutons.', 'bad');
+  });
+})();
+
+// ---------- Boutons ----------
+function renderPad() {
+  const rh = S.mode === 'line' && S.rhythm;
+  $('alts').innerHTML = [['1', '♯ dièse'], ['-1', '♭ bémol'], ['0', '♮ bécarre']].map(([v, t]) => `<button type="button" data-a="${v}" class="${String(pending.a) === v ? 'arm' : ''}">${t}</button>`).join('');
+  $('durs').hidden = !rh;
+  $('durs').innerHTML = DURS.map(([v, t]) => `<button type="button" data-u="${v}" class="${pending.u === v ? 'arm' : ''}">${t}</button>`).join('');
+  $('noteBtns').innerHTML = NAMES.map((t, i) => `<button type="button" data-l="${i}">${t}</button>`).join('');
+  $('padTitle').textContent = rh ? 'Sans micro : altération si besoin, figure, puis la note' : 'Sans micro : touche l\'altération si besoin, puis la note';
+}
+$('pad').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  unlockAudio();
+  if (b.dataset.a !== undefined) { const v = +b.dataset.a; pending.a = pending.a === v ? null : v; renderPad(); return; }
+  if (b.dataset.u !== undefined) { pending.u = pending.u === b.dataset.u ? null : b.dataset.u; renderPad(); return; }
+  if (b.dataset.l !== undefined) {
+    const r = answer({ l: +b.dataset.l, a: pending.a, u: pending.u });
+    if (r !== 'partial') { pending = { a: null, u: null }; }
+    renderPad();
+  }
+});
+
+function renderKeys() {
+  $('keys').innerHTML = KEYS.map(([s, t]) => `<button type="button" data-k="${s}" aria-pressed="${S.keys.includes(s)}">${t}${s ? ' (' + Math.abs(s) + (s > 0 ? '♯' : '♭') + ')' : ''}</button>`).join('');
+}
+$('keys').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const s = +b.dataset.k;
+  S.keys = S.keys.includes(s) ? S.keys.filter(x => x !== s) : [...S.keys, s];
+  if (!S.keys.length) S.keys = [0];
+  persist(); renderKeys();
+});
+document.querySelector('.presets').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const p = b.dataset.p;
+  S.keys = p === 'mine' ? [0, 1, 2, -1] : p === 'd3' ? [-3, -2, -1, 0, 1, 2, 3] : KEYS.map(k => k[0]);
+  persist(); renderKeys(); newRun();
+});
+
+function persist() { store.settings = S; save(); }
+['mode', 'clef', 'ledger', 'len'].forEach(id => { $(id).value = S[id]; $(id).addEventListener('change', () => { S[id] = $(id).value; persist(); renderPad(); newRun(); }); });
+$('sig').innerHTML = KEYS.map(([s, t]) => `<option value="${s}">${t}${s ? ' (' + Math.abs(s) + (s > 0 ? '♯' : '♭') + ')' : ''}</option>`).join('');
+$('sig').value = S.sig;
+$('sig').addEventListener('change', () => { S.sig = +$('sig').value; persist(); newRun(); });
+$('mixKeys').checked = S.mixKeys; $('mixBox').hidden = !S.mixKeys; $('sig').disabled = S.mixKeys;
+$('mixKeys').addEventListener('change', () => { S.mixKeys = $('mixKeys').checked; $('mixBox').hidden = !S.mixKeys; $('sig').disabled = S.mixKeys; persist(); newRun(); });
+['accid', 'rhythm', 'reveal', 'sound'].forEach(id => { $(id).checked = S[id]; $(id).addEventListener('change', () => { S[id] = $(id).checked; persist(); renderPad(); if (id === 'accid' || id === 'rhythm') newRun(); else run.cfg[id] = S[id]; }); });
+
+$('mic').addEventListener('click', micClick);
+// Champ texte : marche avec la dictée du clavier de l'iPhone (ou en tapant)
+let clrT;
+$('say').addEventListener('focus', unlockAudio);
+$('say').addEventListener('input', () => {
+  const v = $('say').value, n = parse(v).length;
+  if (n < phraseUsed) phraseUsed = n;
+  handleText(v, false, true);
+  clearTimeout(clrT);
+  clrT = setTimeout(() => { if (parse($('say').value).length <= phraseUsed) { $('say').value = ''; phraseUsed = 0; } }, 2500);
+});
+$('say').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); clearTimeout(clrT); handleText($('say').value, true); $('say').value = ''; phraseUsed = 0; }
+});
+$('sayClr').addEventListener('click', () => { $('say').value = ''; phraseUsed = 0; clearTimeout(timer); $('say').focus(); });
+$('skip').addEventListener('click', skip);
+$('restart').addEventListener('click', () => { newRun(); say('Nouvelle série. Dis la note.', ''); });
+$('again').addEventListener('click', () => { newRun(); say('C\'est reparti. Dis la note.', ''); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+$('clearMiss').addEventListener('click', () => { store.miss = {}; save(); renderSide(); });
+document.addEventListener('keydown', e => {
+  if (e.target.closest('select,input')) return;
+  if (e.code === 'Space' && !e.repeat && !e.target.closest('button')) { e.preventDefault(); micClick(); }
+});
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => run && draw(), 200); });
+
+renderPad(); renderKeys(); renderSide();
+newRun();
+if (!window.Vex) addEventListener('load', () => run && draw());
+
+// pour les tests
+window.__lecture = { parse, keyAlter, judge: (it, n) => judge(it, n), get run() { return run; }, answer, handleText, noteName };
+}

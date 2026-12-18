@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lecture à la dictée</title>
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;800&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f3f1ec,#12141f);--ink:light-dark(#171a2b,#eceef6);--mute:light-dark(#5b6075,#a3a8bd);
+--band:#1d2240;--bandInk:#f4f2ff;--paper:#ffffff;--acc:#e8452c;--ok:#13936f;--line:light-dark(#d9d6cd,#2c3048);--card:light-dark(#ffffff,#1b1e2e);--chip:light-dark(#ebe8df,#262a3e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--band);color:var(--bandInk);padding:18px 16px 70px}
+header .in,main{max-width:900px;margin:0 auto}
+h1{font:800 clamp(30px,6vw,46px)/1.05 "Playfair Display",Georgia,serif;margin:0 0 6px}
+header p{margin:0;color:#c9c6e8;font-size:15px}
+.stats{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:14px;font-size:14px;color:#c9c6e8}
+.stats b{display:block;font-size:24px;color:#fff;font-variant-numeric:tabular-nums}
+main{padding:0 12px 40px;margin-top:-56px}
+.sheet{background:var(--paper);border-radius:14px;box-shadow:0 10px 30px #0003;padding:10px 8px 4px;position:relative}
+#staff svg{display:block;width:100%;height:auto}
+#staff{min-height:150px}
+.sheet.ok{animation:ok .35s}.sheet.bad{animation:bad .35s}
+@keyframes ok{50%{box-shadow:0 0 0 6px var(--ok)}}
+@keyframes bad{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+@media(prefers-reduced-motion:reduce){.sheet.ok,.sheet.bad{animation:none}}
+.tag{position:absolute;top:8px;right:12px;font-size:13px;color:#6a6f86}
+.fb{min-height:56px;text-align:center;padding:12px 6px 4px}
+#msg{font-size:20px;font-weight:600}
+#msg.ok{color:var(--ok)}#msg.bad{color:var(--acc)}
+#heard{font-size:14px;color:var(--mute);margin-top:2px;min-height:21px}
+#hint{font-size:15px;color:var(--mute);min-height:22px}
+.dict{margin-top:12px}.dict label{margin:0 0 6px;font-size:14px}.dictrow{display:flex;gap:8px}.dictrow input{flex:1;font:inherit;font-size:18px;min-height:48px;border-radius:10px;border:2px solid var(--line);background:var(--card);color:var(--ink);padding:6px 12px}.dictrow input:focus{border-color:var(--acc);outline:none}
+.microw{display:flex;justify-content:center;gap:10px;align-items:center;margin:6px 0 14px;flex-wrap:wrap}
+button{font:inherit;cursor:pointer;border:0;border-radius:10px;min-height:44px;padding:8px 14px;background:var(--chip);color:var(--ink)}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#mic{background:var(--acc);color:#fff;font-weight:700;font-size:18px;padding:12px 26px;border-radius:40px;display:flex;align-items:center;gap:10px}
+#mic.on{background:var(--ok)}
+#mic .dot{width:12px;height:12px;border-radius:50%;background:#fff}
+#mic.on .dot{animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.25}}
+.pad{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+.pad h2,.card h2{font-size:15px;margin:0 0 8px;color:var(--mute);font-weight:600}
+.notes{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.notes button{font-weight:700;font-size:17px;padding:8px 2px;background:var(--chip)}
+.alts,.durs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.alts button,.durs button{flex:1 1 0;font-size:17px}
+button.arm{background:var(--band);color:#fff}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.row>*{flex:1 1 260px}
+details.card,.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-top:14px}
+summary{font-weight:700;cursor:pointer;min-height:32px;font-size:17px}
+label{display:block;font-size:15px;margin:10px 0 4px;color:var(--mute)}
+select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:6px 10px}
+.check{display:flex;gap:10px;align-items:center;color:var(--ink);margin:10px 0}
+.check input{flex:none;width:22px;height:22px;accent-color:var(--acc)}
+.keys{display:flex;flex-wrap:wrap;gap:6px}
+.keys button{font-size:14px;min-height:40px;padding:6px 10px}
+.keys button[aria-pressed=true]{background:var(--band);color:#fff}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.presets button{font-size:14px;min-height:38px;background:transparent;border:1px solid var(--line)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:4px 16px}
+#result{display:none}
+#result.show{display:block;border:2px solid var(--ok)}
+#result .big{display:flex;flex-wrap:wrap;gap:10px 26px;margin:6px 0 10px}
+#result .big b{display:block;font-size:30px;font-variant-numeric:tabular-nums}
+.hist{display:grid;gap:5px;font-size:14px}
+.hist div{display:grid;grid-template-columns:6.5em minmax(0,1fr) 4.5em;gap:8px;align-items:center}
+.bar{height:12px;border-radius:6px;background:var(--acc)}
+.miss{margin:0;padding-left:18px;font-size:15px}
+.small{font-size:14px;color:var(--mute)}
+.primary{background:var(--band);color:#fff;font-weight:700}
+</style>
+</head>
+<body>
+<header><div class="in">
+<h1>Lecture à la dictée</h1>
+<p>Dis le nom de la note à voix haute. On n'avance que si c'est juste.</p>
+<div class="stats" aria-live="polite">
+<span><b id="sCount">0/20</b>notes</span>
+<span><b id="sTime">0:00</b>chrono</span>
+<span><b id="sFirst">–</b>justes du 1er coup</span>
+<span><b id="sErr">0</b>erreurs</span>
+</div>
+</div></header>
+<main>
+<div class="sheet" id="sheet"><span class="tag" id="tag"></span><div id="staff" role="img" aria-label="Portée"></div></div>
+<div class="dict">
+<label for="say" id="sayLbl">Sur iPhone ou sans micro : touche ce champ, puis le micro du clavier, et dis les notes. Tu peux aussi les taper.</label>
+<div class="dictrow"><input id="say" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="ex. sol bémol"><button type="button" id="sayClr">Effacer</button></div>
+</div>
+<div class="fb">
+<div id="msg">Appuie sur « Parler » puis dis la note.</div>
+<div id="hint"></div>
+<div id="heard"></div>
+</div>
+<div class="microw">
+<button id="mic" type="button"><span class="dot"></span><span id="micTxt">Parler</span></button>
+<button id="skip" type="button">Passer</button>
+<button id="restart" type="button">Nouvelle série</button>
+</div>
+
+<div class="card" id="result">
+<h2>Série terminée</h2>
+<div class="big" id="resBig"></div>
+<div id="resMsg"></div>
+<div class="row" style="margin-top:10px"><button class="primary" id="again" type="button">Recommencer</button></div>
+</div>
+
+<div class="pad" id="pad">
+<h2 id="padTitle">Sans micro : touche l'altération si besoin, puis la note</h2>
+<div class="alts" id="alts"></div>
+<div class="durs" id="durs" hidden></div>
+<div class="notes" id="noteBtns"></div>
+</div>
+
+<details class="card" id="settings" open>
+<summary>Réglages</summary>
+<div class="grid2">
+<div><label for="mode">Exercice</label>
+<select id="mode"><option value="notes">Note par note</option><option value="line">Ligne de partition</option></select></div>
+<div><label for="clef">Clé</label>
+<select id="clef"><option value="treble">Clé de sol</option><option value="bass">Clé de fa</option><option value="both">Les deux, mélangées</option></select></div>
+<div><label for="sig">Armure (majeur / relatif mineur)</label>
+<select id="sig"></select></div>
+<div><label for="ledger">Lignes supplémentaires</label>
+<select id="ledger"><option value="0">Aucune</option><option value="1">Jusqu'à 1</option><option value="2">Jusqu'à 2</option><option value="3">Jusqu'à 3</option></select></div>
+<div><label for="len">Longueur de la série</label>
+<select id="len"><option value="10">10 notes</option><option value="20">20 notes</option><option value="40">40 notes</option><option value="0">Sans fin</option></select></div>
+</div>
+<label class="check"><input type="checkbox" id="accid"> Altérations accidentelles (♯ ♭ ♮ devant les notes)</label>
+<label class="check"><input type="checkbox" id="rhythm"> Dire aussi la figure : ronde, blanche, noire, croche, double croche (ligne de partition)</label>
+<label class="check"><input type="checkbox" id="reveal" checked> Donner la réponse après 2 erreurs</label>
+<label class="check"><input type="checkbox" id="sound" checked> Jouer la note quand c'est juste</label>
+<label class="check"><input type="checkbox" id="mixKeys"> Mélanger plusieurs armures (change toutes les 5 notes)</label>
+<div id="mixBox" hidden>
+<div class="presets">
+<button type="button" data-p="mine">Mes gammes : do, sol, ré, fa</button>
+<button type="button" data-p="d3">Jusqu'à 3 ♯/♭</button>
+<button type="button" data-p="all">Toutes</button>
+</div>
+<div class="keys" id="keys"></div>
+</div>
+<p class="small">Les réglages s'appliquent à la prochaine série. Dans une ligne de partition, une altération accidentelle vaut jusqu'à la barre de mesure, comme dans une vraie partition.</p>
+</details>
+
+<div class="row">
+<div class="card"><h2>Tes dernières séries (temps moyen par note)</h2><div class="hist" id="hist"><span class="small">Rien encore : fais ta première série.</span></div></div>
+<div class="card"><h2>Tes pièges (notes les plus ratées)</h2><ol class="miss" id="miss"><li class="small">Pas encore de données.</li></ol>
+<button type="button" id="clearMiss" style="margin-top:10px;font-size:14px">Remettre à zéro</button></div>
+</div>
+<p class="small" id="micNote" style="margin-top:14px">La voix marche dans Chrome ou Edge, sur ordinateur ou sur Android. Ailleurs, utilise les boutons.</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/vexflow@4.2.3/build/cjs/vexflow-bravura.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
