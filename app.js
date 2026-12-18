@@ -28,15 +28,15 @@ const octFr = d => Math.floor(d / 7) - 1; // convention française : do central 
 const strip = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const W = {};
 const add = (v, ...ws) => ws.forEach(w => W[strip(w)] = v);
-add({ l: 0 }, 'do', 'dos', 'dot', 'doh', 'deau', 'dau');
-add({ l: 1 }, 'ré', 're', 'rai', 'raie', 'rais', 'rez', 'ray', 'rey', 'les', 'r');
-add({ l: 2 }, 'mi', 'mie', 'mis', 'mit', 'mii', 'my', 'mee');
-add({ l: 3 }, 'fa', 'fat', 'fas', 'far', 'fah', 'phare');
-add({ l: 4 }, 'sol', 'sole', 'sols', 'soles', 'saule', 'saules', 'solde', 'sold', 'soul');
-add({ l: 5 }, 'la', 'là', 'las', 'lah', 'lat');
-add({ l: 6 }, 'si', 'scie', 'six', '6', 'ci', 'sis', 'sie', 'sit', 'see');
-add({ a: 1 }, 'dièse', 'dièses', 'dièze', 'dièzes', 'diez', 'dies', '#', '♯');
-add({ a: -1 }, 'bémol', 'bémols', 'bémole', 'bémoles', 'bémolle', 'bémolles', 'bemoll', 'bmol', '♭', 'b');
+add({ l: 0 }, 'do', 'dos', 'dot', 'doh', 'deau', 'dau', 'doux', 'dodo', 'daux');
+add({ l: 1 }, 'ré', 're', 'rai', 'raie', 'rais', 'rez', 'ray', 'rey', 'les', 'r', 'lait', 'laid', 'rêve', 'reh', 'rhé');
+add({ l: 2 }, 'mi', 'mie', 'mis', 'mit', 'mii', 'my', 'mee', 'mais', 'mes', 'met', 'mets', 'mai', 'mil', 'nid', 'ni');
+add({ l: 3 }, 'fa', 'fat', 'fas', 'far', 'fah', 'phare', 'va', 'fard', 'fact');
+add({ l: 4 }, 'sol', 'sole', 'sols', 'soles', 'saule', 'saules', 'solde', 'sold', 'soul', 'seule', 'sale', 'salle', 'sauls', 'saul', 'solo', 'sole.');
+add({ l: 5 }, 'la', 'là', 'las', 'lah', 'lat', 'lac', 'lasse');
+add({ l: 6 }, 'si', 'scie', 'six', '6', 'ci', 'sis', 'sie', 'sit', 'see', 'cie', 'sy', 'scies');
+add({ a: 1 }, 'dièse', 'dièses', 'dièze', 'dièzes', 'diez', 'dies', '#', '♯', 'dieses', 'diese', 'yes', 'dièse.', 'jeez', 'dyèse');
+add({ a: -1 }, 'bémol', 'bémols', 'bémole', 'bémoles', 'bémolle', 'bémolles', 'bemoll', 'bmol', '♭', 'b', 'bémo', 'bemo', 'pémol', 'bénol', 'bénole', 'benol', 'bémoll');
 add({ a: 0 }, 'bécarre', 'bécarres', 'bécar', 'bécard', 'bécart', 'bécare', 'pécard', 'bécquart', 'becquart', 'naturel', '♮');
 add({ u: 'w' }, 'ronde', 'rondes', 'rond', 'ronds');
 add({ u: 'h' }, 'blanche', 'blanches', 'blanc', 'blancs');
@@ -44,30 +44,39 @@ add({ u: 'q' }, 'noire', 'noires', 'noir', 'noirs');
 add({ u: '8' }, 'croche', 'croches', 'crochet', 'crochets', 'cloche', 'cloches');
 add({ dbl: 1 }, 'double', 'doubles', 'doublecroche', 'doublecroches');
 
-function parse(text) {
-  let t = strip(text.toLowerCase())
-    .replace(/d'eau/g, 'do').replace(/[’'`\-–_.,;:!?«»"()]/g, ' ')
-    .replace(/([a-z])([#♯♭♮])/g, '$1 $2')
-    .replace(/\bbe\s+mol/g, 'bemol').replace(/\bb\s+mol/g, 'bemol').replace(/\bbe\s+car+e?\b/g, 'becarre');
-  const toks = t.split(/\s+/).filter(Boolean);
+function normWord(w) {
+  return strip(w.toLowerCase())
+    .replace(/d'eau/g, 'do').replace(/[’'`\-–_.,;:!?«»"()…]/g, ' ')
+    .replace(/([a-z])([#♯♭♮])/g, '$1 $2').trim().split(/\s+/).filter(Boolean);
+}
+// Renvoie les notes trouvées, chacune avec l'index du dernier mot qui la compose (we)
+function parse(text, from) {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  const toks = [];
+  words.forEach((w, wi) => { if (wi >= (from || 0)) normWord(w).forEach(t => toks.push([t, wi])); });
+  // recoller « bé mol », « b mol », « bé carre », « double croche »
+  for (let i = 0; i < toks.length - 1; i++) {
+    const a = toks[i][0], b = toks[i + 1][0];
+    if ((a === 'be' || a === 'b') && (b === 'mol' || b === 'mole' || b === 'molle')) { toks[i] = ['bemol', toks[i + 1][1]]; toks.splice(i + 1, 1); }
+    else if (a === 'be' && /^car+e?s?$/.test(b)) { toks[i] = ['becarre', toks[i + 1][1]]; toks.splice(i + 1, 1); }
+  }
   const items = [];
   let cur = null;
   for (let i = 0; i < toks.length; i++) {
-    const w = W[toks[i]];
+    const [tk, wi] = toks[i], w = W[tk];
     if (!w) continue;
-    if ('l' in w) {
-      // « b » seul ne compte comme bémol qu'après une note ; « r » seul est trop ambigu en tête
-      cur = { l: w.l, a: null, u: null, dblPending: false };
-      items.push(cur);
-    } else if (!cur) continue;
-    else if ('a' in w) { if (cur.a === null) cur.a = w.a; }
+    if ('l' in w) { cur = { l: w.l, a: null, u: null, dblPending: false, we: wi }; items.push(cur); }
+    else if (!cur) continue;
+    else if ('a' in w) { if (cur.a === null) { cur.a = w.a; cur.we = wi; } }
     else if ('dbl' in w) {
-      if (toks[i].startsWith('doublecroche')) cur.u = '16'; else cur.dblPending = true;
+      if (tk.startsWith('doublecroche')) cur.u = '16'; else cur.dblPending = true;
+      cur.we = wi;
     } else if ('u' in w) {
       if (w.u === '8' && cur.dblPending) cur.u = '16'; else if (cur.u === null) cur.u = w.u;
-      cur.dblPending = false;
+      cur.dblPending = false; cur.we = wi;
     }
   }
+  items.nWords = words.length;
   return items;
 }
 
@@ -356,22 +365,48 @@ function renderSide() {
 // ---------- Dictée ----------
 let dict = null, phraseUsed = 0, timer = null, listening = false;
 
+let lastFinal = '', lastFinalT = 0;
+const unheard = [];
+function noteUnheard(t) {
+  t = t.trim(); if (!t || unheard.includes(t)) return;
+  unheard.unshift(t); unheard.length = Math.min(unheard.length, 8);
+  $('unheard').hidden = false;
+  $('unheardList').textContent = unheard.map(x => `« ${x} »`).join(', ');
+}
+// phraseUsed = nombre de mots déjà traités dans la phrase en cours
 function handleText(text, final, slow) {
   clearTimeout(timer);
-  $('heard').textContent = text.trim() ? `J'entends : « ${text.trim()} »` : $('heard').textContent;
-  const items = parse(text);
-  for (let i = phraseUsed; i < items.length; i++) {
-    const it = items[i], complete = final || i < items.length - 1;
+  if (final) {
+    const now = Date.now();
+    if (text.trim() === lastFinal && now - lastFinalT < 1500 && phraseUsed === 0) return; // doublon de Safari
+    lastFinal = text.trim(); lastFinalT = now;
+  }
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (phraseUsed > words.length) phraseUsed = words.length; // le texte a été corrigé en route
+  const fresh = words.slice(phraseUsed).join(' ');
+  if (fresh) $('heard').textContent = `Entendu : « ${fresh} »`;
+  const items = parse(text, phraseUsed);
+  if (!items.length) {
+    if (final && fresh) noteUnheard(fresh);
+    if (final) phraseUsed = 0;
+    return;
+  }
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i], last = i === items.length - 1, complete = final || !last;
     const n = current(); if (!n || run.over) return;
-    const j = judge(it, n);
-    if (complete || j.ok && (it.a !== null || expected(n).a !== 0) && (expected(n).u === null || it.u !== null)) {
-      phraseUsed = i + 1;
-      answer(it);
+    const e = expected(n), j = judge(it, n);
+    const ready = j.ok && it.a !== null && (e.u === null || it.u !== null);
+    if (j.ok && (complete || ready)) { phraseUsed = it.we + 1; answer(it); continue; }
+    if (complete) {
+      // tolérance : une note fausse suivie d'une note juste dans la même phrase = simple correction, pas d'erreur comptée
+      const later = items.slice(i + 1).some(x => judge(x, n).ok);
+      phraseUsed = it.we + 1;
+      if (!later) answer(it);
       continue;
     }
-    // incomplet : on attend un peu la suite (« sol » … « bémol »)
-    const wait = (j.ok ? 450 : 800) * (slow ? 2.5 : 1);
-    timer = setTimeout(() => { if (phraseUsed <= i) { phraseUsed = i + 1; answer(it); } }, wait);
+    // dernier mot encore en cours : on attend un tout petit peu la suite (« sol » … « bémol »)
+    const wait = (j.ok ? 250 : 700) * (slow ? 3 : 1);
+    timer = setTimeout(() => { if (phraseUsed <= it.we) { phraseUsed = it.we + 1; answer(it); } }, wait);
     return;
   }
   if (final) phraseUsed = 0;
@@ -504,11 +539,11 @@ $('mic').addEventListener('click', micClick);
 let clrT;
 $('say').addEventListener('focus', unlockAudio);
 $('say').addEventListener('input', () => {
-  const v = $('say').value, n = parse(v).length;
+  const v = $('say').value, n = v.trim().split(/\s+/).filter(Boolean).length;
   if (n < phraseUsed) phraseUsed = n;
   handleText(v, false, true);
   clearTimeout(clrT);
-  clrT = setTimeout(() => { if (parse($('say').value).length <= phraseUsed) { $('say').value = ''; phraseUsed = 0; } }, 2500);
+  clrT = setTimeout(() => { if ($('say').value.trim().split(/\s+/).filter(Boolean).length <= phraseUsed) { $('say').value = ''; phraseUsed = 0; } }, 2500);
 });
 $('say').addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); clearTimeout(clrT); handleText($('say').value, true); $('say').value = ''; phraseUsed = 0; }

@@ -35,7 +35,8 @@ main{padding:0 12px 40px;margin-top:-56px}
 .fb{min-height:56px;text-align:center;padding:12px 6px 4px}
 #msg{font-size:20px;font-weight:600}
 #msg.ok{color:var(--ok)}#msg.bad{color:var(--acc)}
-#heard{font-size:14px;color:var(--mute);margin-top:2px;min-height:21px}
+#heard{font-size:17px;color:var(--ink);margin-top:4px;min-height:24px;font-weight:500}
+#unheard{font-size:14px;color:var(--mute);margin-top:6px}
 #hint{font-size:15px;color:var(--mute);min-height:22px}
 .dict{margin-top:12px}.dict label{margin:0 0 6px;font-size:14px}.dictrow{display:flex;gap:8px}.dictrow input{flex:1;font:inherit;font-size:18px;min-height:48px;border-radius:10px;border:2px solid var(--line);background:var(--card);color:var(--ink);padding:6px 12px}.dictrow input:focus{border-color:var(--acc);outline:none}
 .microw{display:flex;justify-content:center;gap:10px;align-items:center;margin:6px 0 14px;flex-wrap:wrap}
@@ -100,6 +101,7 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 <div id="msg">Appuie sur « Parler » puis dis la note.</div>
 <div id="hint"></div>
 <div id="heard"></div>
+<div id="unheard" hidden>Pas compris : <span id="unheardList"></span>. Dis-moi ces mots, je les ajouterai.</div>
 </div>
 <div class="microw">
 <button id="mic" type="button"><span class="dot"></span><span id="micTxt">Parler</span></button>
