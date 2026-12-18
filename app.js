@@ -395,7 +395,7 @@ function handleText(text, final, slow) {
     const it = items[i], last = i === items.length - 1, complete = final || !last;
     const n = current(); if (!n || run.over) return;
     const e = expected(n), j = judge(it, n);
-    const ready = j.ok && it.a !== null && (e.u === null || it.u !== null);
+    const ready = j.ok && (it.a !== null || e.a === 0) && (e.u === null || it.u !== null); // note naturelle : validée tout de suite, sans attendre
     if (j.ok && (complete || ready)) { phraseUsed = it.we + 1; answer(it); continue; }
     if (complete) {
       // tolérance : une note fausse suivie d'une note juste dans la même phrase = simple correction, pas d'erreur comptée
@@ -405,7 +405,7 @@ function handleText(text, final, slow) {
       continue;
     }
     // dernier mot encore en cours : on attend un tout petit peu la suite (« sol » … « bémol »)
-    const wait = (j.ok ? 250 : 700) * (slow ? 3 : 1);
+    const wait = (j.ok ? 150 : 600) * (slow ? 3 : 1);
     timer = setTimeout(() => { if (phraseUsed <= it.we) { phraseUsed = it.we + 1; answer(it); } }, wait);
     return;
   }
