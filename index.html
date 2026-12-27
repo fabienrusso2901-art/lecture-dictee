@@ -163,6 +163,10 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 <div class="card"><h2>Tes pièges (notes les plus ratées)</h2><ol class="miss" id="miss"><li class="small">Pas encore de données.</li></ol>
 <button type="button" id="clearMiss" style="margin-top:10px;font-size:14px">Remettre à zéro</button></div>
 </div>
+<details class="card" id="jbox"><summary>Journal du micro (pour me l'envoyer)</summary>
+<p class="small">Chaque ligne : ce que le micro a écrit, ce que l'appli a compris, la note attendue. Après une série, appuie sur « Copier le journal » et colle-le-moi dans la conversation.</p>
+<div class="row" style="margin-top:4px"><button type="button" class="primary" id="jcopy">Copier le journal</button><button type="button" id="jclear">Vider</button></div>
+<pre id="jlist" tabindex="0" style="white-space:pre-wrap;font-size:13px;max-height:260px;overflow:auto;margin-top:10px"></pre></details>
 <p class="small" id="micNote" style="margin-top:14px">La voix marche dans Chrome ou Edge, sur ordinateur ou sur Android. Ailleurs, utilise les boutons.</p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/vexflow@4.2.3/build/cjs/vexflow-bravura.js"></script>

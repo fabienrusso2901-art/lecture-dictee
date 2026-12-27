@@ -382,11 +382,20 @@ const fullName = n => noteName(n) + (run.cfg.mode === 'line' && run.cfg.rhythm ?
 
 function startClock() { if (!run.t0) run.t0 = performance.now(); }
 
+const journal = [];
+let lastRaw = '';
+function logJ(e) {
+  const t = new Date(), hh = `${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')}:${String(t.getSeconds()).padStart(2, '0')}`;
+  journal.push(`${hh}  entendu « ${lastRaw.trim()} »  →  ${e}`);
+  if (journal.length > 80) journal.shift();
+  const el = $('jlist'); if (el) el.textContent = journal.slice().reverse().join('\n');
+}
 function answer(item) {
   if (!run || run.over) return 'ignored';
   const n = current(); if (!n) return 'ignored';
   startClock();
   const j = judge(item, n);
+  logJ(`compris ${NAMES[item.l]}${item.a === 1 ? '♯' : item.a === -1 ? '♭' : item.a === 0 ? '♮' : ''}${item.u ? ' ' + DURNAME[item.u] : ''}, attendu ${fullName(n)} : ${j.ok ? 'JUSTE' : j.letterOk && j.accOk && j.missingDur ? 'figure manquante' : 'FAUX'}`);
   if (j.ok) {
     if (run.triesHere === 0) run.first++;
     run.done++;
@@ -501,13 +510,14 @@ function handleText(text, final, slow) {
     if (text.trim() === lastFinal && now - lastFinalT < 1500 && phraseUsed === 0 && skipInWord === 0) return; // doublon de Safari
     lastFinal = text.trim(); lastFinalT = now;
   }
+  if (text.trim()) lastRaw = text;
   const words = text.trim().split(/\s+/).filter(Boolean);
   if (phraseUsed >= words.length && words.length) { phraseUsed = words.length; skipInWord = 0; } // le texte a été raccourci en route
   const fresh = words.slice(phraseUsed).join(' ');
   if (fresh) $('heard').textContent = `Entendu : « ${fresh} »`;
-  const items = parse(text, phraseUsed).filter(it => !consumed(it));
+  const all = parse(text, phraseUsed), items = all.filter(it => !consumed(it));
   if (!items.length) {
-    if (final && fresh) noteUnheard(fresh);
+    if (final && fresh && !all.length) { noteUnheard(fresh); logJ('aucune note trouvée'); }
     if (final) resetPhrase();
     return;
   }
@@ -787,6 +797,8 @@ $('sayClr').addEventListener('click', () => { $('say').value = ''; resetPhrase()
 $('skip').addEventListener('click', skip);
 $('restart').addEventListener('click', () => { newRun(); say('Nouvelle série. Dis la note.', ''); });
 $('again').addEventListener('click', () => { newRun(); say('C\'est reparti. Dis la note.', ''); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+$('jcopy').addEventListener('click', () => { const txt = journal.join('\n') || '(vide)'; navigator.clipboard.writeText(txt).then(() => { $('jcopy').textContent = 'Copié !'; setTimeout(() => $('jcopy').textContent = 'Copier le journal', 1500); }).catch(() => { $('jlist').focus(); }); });
+$('jclear').addEventListener('click', () => { journal.length = 0; $('jlist').textContent = ''; });
 $('clearMiss').addEventListener('click', () => { store.miss = {}; save(); renderSide(); });
 document.addEventListener('keydown', e => {
   if (e.target.closest('select,input')) return;
