@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mon écoute des notes (essai)</title>
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;800&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f3f1ec,#12141f);--ink:light-dark(#171a2b,#eceef6);--mute:light-dark(#5b6075,#a3a8bd);--band:#1d2240;--acc:#e8452c;--ok:#13936f;--line:light-dark(#d9d6cd,#2c3048);--card:light-dark(#ffffff,#1b1e2e);--chip:light-dark(#ebe8df,#262a3e)}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif}
+header{background:var(--band);color:#f4f2ff;padding:18px 16px 22px}header a{color:#fff}
+header .in,main{max-width:860px;margin:0 auto}
+h1{font:800 clamp(26px,5vw,40px)/1.1 "Playfair Display",Georgia,serif;margin:0 0 6px}
+header p{margin:0;color:#c9c6e8;font-size:15px}
+main{padding:0 12px 40px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-top:14px}
+.card h2{font-size:18px;margin:0 0 8px}
+button{font:inherit;cursor:pointer;border:0;border-radius:10px;min-height:44px;padding:8px 16px;background:var(--chip);color:var(--ink)}
+button.main{background:var(--band);color:#fff;font-weight:700}button.rec{background:var(--acc);color:#fff;font-weight:700}
+button:disabled{opacity:.45;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.small{font-size:14px;color:var(--mute)}
+.meter{height:10px;border-radius:5px;background:var(--chip);overflow:hidden;margin-top:8px}.meter i{display:block;height:100%;width:0;background:var(--ok);transition:width .08s}
+.big{font:800 clamp(44px,12vw,84px)/1.1 "Playfair Display",Georgia,serif;text-align:center;margin:10px 0}
+.line{font:700 clamp(22px,5vw,32px)/1.4 Inter,sans-serif;text-align:center;letter-spacing:.02em;margin:10px 0}
+.words{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px;margin-top:8px}
+.words span{background:var(--chip);border-radius:8px;padding:6px 8px;text-align:center;font-size:15px}
+.words span.done{background:color-mix(in srgb,var(--ok) 25%,transparent)}
+.heard{min-height:34px;font-size:20px;font-weight:600;margin-top:8px}
+.heard b{color:var(--ok)}.heard s{color:var(--acc);text-decoration:none}
+table{border-collapse:collapse;width:100%;font-size:15px;margin-top:8px}td,th{padding:4px 6px;border-bottom:1px solid var(--line);text-align:left}
+.ok{color:var(--ok)}.bad{color:var(--acc)}
+select{font:inherit;min-height:40px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:4px 8px}
+</style>
+</head>
+<body>
+<header><div class="in">
+<h1>Mon écoute des notes (essai)</h1>
+<p>Une écoute qui n'apprend que ta voix et 9 mots : do, ré, mi, fa, sol, la, si, dièse, bémol. Tout se passe dans ce navigateur : tes enregistrements restent sur cet appareil et ne partent nulle part. <a href="./">← Lecture à la dictée</a></p>
+</div></header>
+<main>
+<div class="card"><h2>1. Le micro</h2>
+<div class="bar"><button type="button" class="main" id="mic">Activer le micro</button><span class="small" id="micName"></span></div>
+<div class="meter"><i id="lvl"></i></div>
+<p class="small" id="micMsg">L'apprentissage dépend du micro : refais-le sur chaque appareil (PC, iPhone).</p>
+</div>
+
+<div class="card"><h2>2. Apprendre ta voix (environ 5 minutes)</h2>
+<p class="small">La page t'affiche un mot. Dis-le une fois, normalement, puis attends le mot suivant. Chaque mot revient <b id="perWord">20</b> fois, dans le désordre. Si tu te trompes, appuie sur « Annuler la dernière prise ».</p>
+<div class="words" id="words"></div>
+<div class="big" id="prompt">—</div>
+<div class="bar"><button type="button" class="rec" id="learn" disabled>Commencer l'enregistrement guidé</button><button type="button" id="undo" disabled>Annuler la dernière prise</button><button type="button" id="pause" disabled>Pause</button><button type="button" id="wipe">Tout effacer</button></div>
+<p class="small" id="learnMsg"></p>
+</div>
+
+<div class="card"><h2>3. Ce que la page a appris</h2>
+<p class="small">Contrôle honnête : chaque prise est reconnue par un modèle qui ne l'a jamais vue (on met de côté un cinquième des prises à chaque tour).</p>
+<div class="bar"><button type="button" class="main" id="train" disabled>Apprendre et contrôler</button></div>
+<div id="cv"></div>
+</div>
+
+<div class="card"><h2>4. Essai : notes isolées</h2>
+<p class="small">Dis la note affichée. 20 notes. On mesure le taux de justes et le délai entre la fin de ton mot et la réponse.</p>
+<div class="line" id="t1Note">—</div>
+<div class="heard" id="t1Heard"></div>
+<div class="bar"><button type="button" class="main" id="t1" disabled>Commencer</button><span class="small" id="t1Msg"></span></div>
+</div>
+
+<div class="card"><h2>5. Essai : notes enchaînées vite</h2>
+<p class="small">Lis la ligne d'un trait, aussi vite que tu le ferais en lisant une partition. Arrête-toi à la fin : la page corrige après une seconde de silence. 6 lignes.</p>
+<div class="line" id="t2Line">—</div>
+<div class="heard" id="t2Heard"></div>
+<div class="bar"><button type="button" class="main" id="t2" disabled>Commencer</button><span class="small" id="t2Msg"></span></div>
+</div>
+
+<div class="card"><h2>6. Bilan</h2>
+<div id="sum" class="small">Fais les essais pour voir le bilan.</div>
+<div class="bar"><button type="button" id="copy">Copier le bilan pour Claude</button></div>
+<textarea id="copyTxt" hidden readonly rows="8" style="width:100%;margin-top:8px;font-size:12px"></textarea>
+</div>
+<p class="small" style="text-align:center;margin-top:20px">Version d'essai du 27/12/2026</p>
+</main>
+<script src="voix-core.js?v=1"></script>
+<script src="voix.js?v=1"></script>
+</body>
+</html>
