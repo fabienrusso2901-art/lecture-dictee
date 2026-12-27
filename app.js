@@ -258,19 +258,48 @@ function rhythmMeasure() {
   }
 }
 
+// Mélodie : surtout des pas conjoints et des tierces, un saut de temps en temps (suivi d'un retour en sens inverse),
+// parfois un petit motif repris un ton plus haut ou plus bas, et une fin sur la tonique. Imprévisible d'une ligne à l'autre.
+function melody(count, lo, hi, base, tonicL) {
+  const W = [[1, 30], [-1, 30], [2, 12], [-2, 12], [0, 4], [3, 3], [-3, 3]];
+  const wpick = () => { let r = Math.random() * W.reduce((a, x) => a + x[1], 0); for (const [v, w] of W) if ((r -= w) < 0) return v; return 1; };
+  const clamp = x => Math.min(hi, Math.max(lo, x));
+  const ps = [lo + rnd(hi - lo + 1)];
+  let mustReturn = 0, dir = pick([-1, 1]);
+  const motif = Math.random() < .4 && count >= 8;
+  for (let i = 1; i < count; i++) {
+    const prev = ps[i - 1];
+    let step;
+    if (motif && i >= 4 && i < 7) step = ps[i - 4 + 1] - ps[i - 4]; // reprise du début, décalée
+    else if (mustReturn) { step = -mustReturn * (1 + rnd(2)); mustReturn = 0; }
+    else if (Math.random() < .1) { step = dir * (4 + rnd(2)); mustReturn = Math.sign(step); } // un saut, rarement
+    else { step = wpick(); if (Math.random() < .6) step = Math.abs(step) * dir; }
+    let nx = prev + step;
+    if (nx > hi || nx < lo) { nx = prev - step; dir = -dir; }
+    if (Math.random() < .2) dir = -dir;
+    ps.push(clamp(nx));
+  }
+  // dernière note : la tonique la plus proche de l'avant-dernière
+  if (count >= 4 && tonicL >= 0) {
+    const prev = ps[count - 2];
+    let best = null;
+    for (let x = lo; x <= hi; x++) if ((base + x) % 7 === tonicL && (best === null || Math.abs(x - prev) < Math.abs(best - prev))) best = x;
+    if (best !== null && Math.abs(best - prev) <= 5) ps[count - 1] = best;
+  }
+  return ps;
+}
+
 function makeLine() {
   const clef = chooseClef(), sig = chooseSig(), [lo, hi] = range(run.cfg.ledger);
   const rh = run.cfg.rhythm;
   const nm = ($('staff').clientWidth || 800) < 520 ? 1 : 2; // une mesure par ligne sur téléphone
   const measures = Array.from({ length: nm }, () => rh ? rhythmMeasure() : ['q', 'q', 'q', 'q']);
-  const notes = []; let p = lo + rnd(hi - lo + 1);
+  const count = measures.reduce((a, m) => a + m.length, 0);
+  const ps = melody(count, lo, hi, BASE[clef], 'CDEFGAB'.indexOf(VFKEY[sig][0]));
+  const notes = []; let k = 0;
   measures.forEach((m, mi) => {
     const macc = {};
-    m.forEach(dur => {
-      let step = pick([-1, 1, -2, 2, -1, 1, -3, 3, -4, 4, 0]);
-      if (Math.random() < 0.15) p = lo + rnd(hi - lo + 1); else p = Math.min(hi, Math.max(lo, p + step));
-      const n = makeNote(clef, sig, p, macc, dur); n.m = mi; notes.push(n);
-    });
+    m.forEach(dur => { const n = makeNote(clef, sig, ps[k++], macc, dur); n.m = mi; notes.push(n); });
   });
   return { clef, sig, notes };
 }
@@ -283,7 +312,12 @@ function makeSingle() {
   run.block++;
   const [lo, hi] = range(run.cfg.ledger);
   let n;
-  do { n = makeNote(run.clef, run.sig, lo + rnd(hi - lo + 1), null, 'w'); }
+  // note suivante proche de la précédente le plus souvent (lecture par intervalles), un saut de temps en temps
+  const near = run.last && run.last.clef === run.clef && Math.random() < .75;
+  do {
+    const p = near ? Math.min(hi, Math.max(lo, run.last.p + pick([-1, 1, -2, 2, -3, 3, -1, 1, -2, 2, -4, 4]))) : lo + rnd(hi - lo + 1);
+    n = makeNote(run.clef, run.sig, p, null, 'w');
+  }
   while (run.last && n.d === run.last.d && n.clef === run.last.clef && hi > lo);
   run.last = n;
   return { clef: run.clef, sig: run.sig, notes: [n] };
