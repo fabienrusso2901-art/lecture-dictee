@@ -202,8 +202,9 @@ let store = { settings: null, hist: [], miss: {} };
 try { const s = JSON.parse(localStorage.getItem(LS)); if (s) store = Object.assign(store, s); } catch (e) {}
 const save = () => { try { localStorage.setItem(LS, JSON.stringify(store)); } catch (e) {} };
 
-const DEFAULTS = { chordLevel: '1', chordShape: 'block', input: 'voice', octave: false, v2: true, sig: 0, mixKeys: false, mode: 'notes', clef: 'treble', ledger: '1', len: '48', accid: false, rhythm: false, reveal: true, sound: true, keys: [0, 1, 2, -1] };
+const DEFAULTS = { chordLevel: '1', chordShape: 'block', input: 'voice', octave: false, v2: true, sig: 0, mixKeys: false, mode: 'line', clef: 'treble', ledger: '1', len: '48', accid: false, rhythm: false, reveal: true, sound: true, keys: [0, 1, 2, -1] };
 const S = Object.assign({}, DEFAULTS, store.settings || {});
+if (S.mode === 'notes') S.mode = 'line'; // « Note par note » retiré le 27/12 : que des lignes
 if (!['48', '60'].includes(String(S.len))) S.len = '48'; // séries de 48 ou 60 notes, jamais sans fin (27/12)
 if (!['48', '60'].includes(String(S.tourLen))) S.tourLen = '48';
 if (!S.v2) { S.v2 = true; S.sig = 0; S.mixKeys = false; if (S.clef === 'both') S.clef = 'treble'; } // clé et armure fixes par défaut
@@ -221,7 +222,7 @@ function newRun(over) {
   if (!over) { tour = null; }
   const cfg = Object.assign(JSON.parse(JSON.stringify(S)), over || {});
   run = {
-    cfg, total: cfg.mode === 'chords' ? Math.round(+cfg.len / 3) : +cfg.len, done: 0, first: 0, errors: 0,
+    cfg, total: cfg.mode === 'chords' && cfg.chordShape !== 'arp' ? Math.round(+cfg.len / 3) : +cfg.len, done: 0, first: 0, errors: 0,
     t0: 0, t1: 0, line: null, idx: 0, triesHere: 0, block: 0, sig: 0, clef: 'treble', last: null, over: false, lastDeg: null
   };
   $('result').classList.remove('show');
@@ -334,14 +335,14 @@ const isChords = () => run && run.cfg.mode === 'chords';
 const hasRhythm = () => isLine() && run.cfg.rhythm;
 const isFree = () => run && run.cfg.mode === 'free';
 function nextLineOrNote(first) {
-  run.line = isChords() ? makeChord() : isLine() ? makeLine() : makeSingle();
+  run.line = isChords() ? makeChordLine() : isLine() ? makeLine() : makeSingle();
   run.idx = 0; run.triesHere = 0;
   $('skip').hidden = isFree();
   if (isFree()) {
     run.free = { fin: '', part: '', btn: [], t0: performance.now(), shown: false };
     $('freeRes').innerHTML = ''; $('fdone').hidden = false; $('fnext').hidden = true;
     $('heard').textContent = '';
-  } else run.line.notes[0].state = run.line.notes[0].chord ? 'todo' : 'cur';
+  } else run.line.notes[0].state = run.line.notes[0].chord ? 'curc' : 'cur';
   chordHeld.clear(); chordBad = false;
   draw();
   $('hint').textContent = '';
@@ -430,8 +431,19 @@ const QUAL = { M: 'majeur', m: 'mineur', dim: 'diminué', '7': '7', M7: 'majeur 
 const TRIADS = ['M', 'm', 'm', 'M', 'M', 'm', 'dim'], SEVENTHS = ['M7', 'm7', 'm7', 'M7', '7', 'm7', 'm7b5'];
 const INV = ['position fondamentale', '1er renversement', '2e renversement', '3e renversement'];
 const DEG = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
-function makeChord() {
-  const c = run.cfg, clef = chooseClef(), sig = chooseSig();
+// Une ligne d'accords : 4 accords plaqués (2 par mesure) ou 2 arpèges, qui s'enchaînent comme dans un morceau
+function makeChordLine() {
+  const first = makeChord();
+  const shape = first.notes[0].arp ? 'arp' : 'block', k = shape === 'arp' ? 2 : 4;
+  const notes = [];
+  for (let i = 0; i < k; i++) {
+    const c = i ? makeChord(first.clef, first.sig, shape) : first;
+    c.notes.forEach(n => { n.m = shape === 'arp' ? i : Math.floor(i / 2); if (!n.arp) n.dur = 'h'; notes.push(n); });
+  }
+  return { clef: first.clef, sig: first.sig, notes };
+}
+function makeChord(fClef, fSig, fShape) {
+  const c = run.cfg, clef = fClef || chooseClef(), sig = fSig === undefined ? chooseSig() : fSig;
   const tonic = 'CDEFGAB'.indexOf(VFKEY[sig][0]);
   const lvl = +c.chordLevel || 1;
   let deg, q;
@@ -458,7 +470,7 @@ function makeChord() {
   const rootAlt = keyAlter(sig, rootL);
   const name = `${NAMES[rootL]}${altWord(rootAlt)} ${QUAL[q]}`.replace(' 7', ' 7');
   const chord = { rootL, rootAlt, q, inv, deg, name, full: `${name} (${DEG[deg]}, ${INV[inv]})`, size };
-  const shape = c.chordShape === 'mix' ? pick(['block', 'arp']) : c.chordShape || 'block';
+  const shape = fShape || (c.chordShape === 'mix' ? pick(['block', 'arp']) : c.chordShape || 'block');
   if (shape === 'arp') {
     const seq = ts.concat(inv === 0 ? [{ ...ts[0], d: ts[0].d + 7, p: ts[0].p + 7 }] : []);
     return { clef, sig, chord, notes: seq.map(t => ({ ...t, dur: 'q', state: 'todo', m: 0, arp: true, chordRef: chord })) };
@@ -475,6 +487,8 @@ function chordDone(n) {
   logJ(`accord ${n.chord.full} : JUSTE`);
   hud();
   if (run.total && run.done >= run.total) { finish(); return; }
+  const l = run.line;
+  if (run.idx + 1 < l.notes.length) { setTimeout(() => { if (run.over) return; run.idx++; run.triesHere = 0; chordHeld.clear(); chordBad = false; l.notes[run.idx].state = 'curc'; $('hint').textContent = ''; draw(); }, 350); draw(); return; }
   setTimeout(() => { if (!run.over) nextLineOrNote(); }, 700);
 }
 function chordWrong(n, msg) {
@@ -533,9 +547,9 @@ function draw() {
   const box = $('staff');
   box.innerHTML = '';
   if (!VFl) { box.textContent = 'Chargement de la partition…'; return; }
-  const l = run.line, line = isLine() || (isChords() && l0().length > 1), labels = isFree() && run.free && run.free.shown;
+  const l = run.line, line = isLine() || isChords(), labels = isFree() && run.free && run.free.shown;
   const one = line && !l.notes.some(n => n.m === 1);
-  if (isChords() && l.notes[0].state === 'ok' && l.notes[0].chord) $('tag').textContent += ' · ' + l.notes[0].chord.full;
+
   const W = line ? (one ? 400 : 620) : 230, H = labels || isChords() ? 215 : 180;
   const r = new VFl.Renderer(box, VFl.Renderer.Backends.SVG);
   r.resize(W, H);
@@ -544,13 +558,14 @@ function draw() {
   st.addClef(l.clef).addKeySignature(VFKEY[l.sig]);
   if (line && run.cfg.rhythm) st.addTimeSignature('4/4');
   st.setContext(ctx).draw();
-  const col = { todo: '#171a2b', cur: '#e8452c', ok: '#13936f', bad: '#e8452c', miss: '#8a90a6' };
+  const col = { curc: '#2f5bd3', todo: '#171a2b', cur: '#e8452c', ok: '#13936f', bad: '#e8452c', miss: '#8a90a6' };
   const tick = [];
   l.notes.forEach((n, i) => {
     if (i > 0 && n.m !== l.notes[i - 1].m) tick.push(new VFl.BarNote());
     const ks = n.tones ? n.tones : [n];
     const sn = new VFl.StaveNote({ keys: ks.map(t => VF[t.d % 7] + '/' + Math.floor(t.d / 7)), duration: n.dur, clef: l.clef, auto_stem: true });
     ks.forEach((t, k) => { if (t.sign) sn.addModifier(new VFl.Accidental(t.sign), k); });
+    if (n.arpEnd && n.state === 'ok') sn.addModifier(new VFl.Annotation(n.chordRef.name).setFont('Inter, sans-serif', 12).setVerticalJustification(VFl.Annotation.VerticalJustify.BOTTOM), 0);
     if (n.chord && n.state === 'ok') sn.addModifier(new VFl.Annotation(n.chord.name).setFont('Inter, sans-serif', 12).setVerticalJustification(VFl.Annotation.VerticalJustify.BOTTOM), 0);
     if (labels && n.label) {
       const an = new VFl.Annotation(n.label).setFont('Inter, sans-serif', 12).setVerticalJustification(VFl.Annotation.VerticalJustify.BOTTOM);
@@ -662,9 +677,11 @@ function answer(item) {
 function advance() {
   const l = run.line;
   if (run.total && run.done >= run.total) { finish(); return; }
-  if (run.idx + 1 < l.notes.length) {
-    run.idx++; run.triesHere = 0; l.notes[run.idx].state = 'cur'; $('hint').textContent = ''; draw();
-  } else if (l.chord && l.notes[0].arp) { say(`Oui : ${l.chord.full}`, 'ok'); logJ(`arpège ${l.chord.full} : JUSTE`); setTimeout(() => { if (!run.over) nextLineOrNote(); }, 700); }
+  const cur = l.notes[run.idx], nx = l.notes[run.idx + 1];
+  if (cur && cur.arp && (!nx || nx.chordRef !== cur.chordRef)) { say(`Oui : ${cur.chordRef.full}`, 'ok'); logJ(`arpège ${cur.chordRef.full} : JUSTE`); cur.arpEnd = true; }
+  if (nx) {
+    run.idx++; run.triesHere = 0; nx.state = 'cur'; $('hint').textContent = ''; draw();
+  } else if (cur && cur.arp) setTimeout(() => { if (!run.over) nextLineOrNote(); }, 700);
   else nextLineOrNote();
   hud();
 }
@@ -1107,8 +1124,8 @@ function resultsText() {
   const L = [`Lecture à la dictée : mes résultats (copiés le ${d.getDate()}/${d.getMonth() + 1} à ${d.getHours()}h${String(d.getMinutes()).padStart(2, '0')})`, '', 'Dernières séries (de la plus ancienne à la plus récente) :'];
   const h = store.hist.slice(-15);
   if (!h.length) L.push('(aucune série terminée)');
-  h.forEach(x => L.push('- ' + [x.date + (x.hm ? ' ' + x.hm : ''), x.src, x.cfg, x.key, x.lvl, x.inp, `${x.n} ${/^(accords|arpèges)/.test(x.cfg || '') ? 'accords' : 'notes'}`,
-    `${String(x.per.toFixed(1)).replace('.', ',')} s par ${/^(accords|arpèges)/.test(x.cfg || '') ? 'accord' : 'note'}`, `${x.pct} % justes du 1er coup`,
+  h.forEach(x => L.push('- ' + [x.date + (x.hm ? ' ' + x.hm : ''), x.src, x.cfg, x.key, x.lvl, x.inp, `${x.n} ${/^accords/.test(x.cfg || '') ? 'accords' : 'notes'}`,
+    `${String(x.per.toFixed(1)).replace('.', ',')} s par ${/^accords/.test(x.cfg || '') ? 'accord' : 'note'}`, `${x.pct} % justes du 1er coup`,
     x.err != null ? `${x.err} erreur${x.err > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')));
   const m = Object.entries(store.miss).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 12);
   L.push('', 'Mes pièges (les plus ratés) :');
