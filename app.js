@@ -213,14 +213,18 @@ const pick = a => a[rnd(a.length)];
 let run; // série en cours
 let pending = { a: null, u: null, q: 'M' }; // boutons
 
-function newRun() {
+// Série spéciale (aléatoire ou parcours) : on ne touche jamais à S, ses réglages restent intacts
+let tour = null; // { kind: 'random' | 'tour', steps: [...], i, res: [] }
+function newRun(over) {
+  if (!over) { tour = null; }
+  const cfg = Object.assign(JSON.parse(JSON.stringify(S)), over || {});
   run = {
-    cfg: JSON.parse(JSON.stringify(S)), total: +S.len, done: 0, first: 0, errors: 0,
-    t0: 0, t1: 0, line: null, idx: 0, triesHere: 0, block: 0, sig: 0, clef: 'treble', last: null, over: false
+    cfg, total: +cfg.len, done: 0, first: 0, errors: 0,
+    t0: 0, t1: 0, line: null, idx: 0, triesHere: 0, block: 0, sig: 0, clef: 'treble', last: null, over: false, lastDeg: null
   };
   $('result').classList.remove('show');
   nextLineOrNote(true);
-  hud();
+  hud(); renderPad(); renderTour();
 }
 
 // ---------- Génération ----------
@@ -429,12 +433,16 @@ function makeChord() {
   const tonic = 'CDEFGAB'.indexOf(VFKEY[sig][0]);
   const lvl = +c.chordLevel || 1;
   let deg, q;
+  // enchaînements usuels (fonctions tonales) : I → IV, V, vi, ii ; ii → V ; V → I, vi ; etc.
+  const NEXT = { 0: [3, 4, 5, 1, 3, 4], 1: [4, 4, 6], 2: [5, 3], 3: [4, 0, 1, 4], 4: [0, 0, 5], 5: [1, 3, 3], 6: [0, 0] };
+  let tries = 0;
   for (;;) {
-    deg = rnd(7);
+    deg = run.lastDeg === null || run.lastDeg === undefined ? 0 : tries++ < 20 ? pick(NEXT[run.lastDeg]) : rnd(7);
     const sev = lvl >= 3 && Math.random() < .5;
     q = sev ? SEVENTHS[deg] : TRIADS[deg];
     if (q !== 'dim' || lvl >= 3) break; // l'accord diminué arrive avec les septièmes
   }
+  run.lastDeg = deg;
   const size = q.length > 1 && q !== 'dim' || q === '7' ? 4 : 3;
   const rootL = (tonic + deg) % 7;
   // fondamentale placée pour que l'accord tienne dans la portée
@@ -688,7 +696,7 @@ function finish() {
   run.over = true; run.t1 = performance.now(); hud();
   const secs = elapsed(), per = secs / run.done, pct = Math.round(100 * run.first / run.done);
   const c = run.cfg;
-  const cfgTxt = [c.mode === 'free' ? 'lecture libre' : c.mode === 'line' ? 'partition' : c.mode === 'chords' ? 'accords' : 'notes', c.clef === 'both' ? 'sol+fa' : c.clef === 'treble' ? 'sol' : 'fa', c.accid ? 'altér.' : '', c.rhythm && c.mode !== 'notes' ? 'rythme' : ''].filter(Boolean).join(' · ');
+  const cfgTxt = [c.mode === 'free' ? 'lecture libre' : c.mode === 'line' ? 'partition' : c.mode === 'chords' ? (c.chordShape === 'arp' ? 'arpèges' : c.chordShape === 'mix' ? 'accords et arpèges' : 'accords') : 'notes', c.clef === 'both' ? 'sol+fa' : c.clef === 'treble' ? 'sol' : 'fa', c.accid ? 'altér.' : '', c.rhythm && c.mode !== 'notes' ? 'rythme' : ''].filter(Boolean).join(' · ');
   const prev = store.hist.filter(h => h.cfg === cfgTxt);
   const best = prev.length ? Math.min(...prev.map(h => h.per)) : null;
   const d = new Date();
@@ -696,6 +704,7 @@ function finish() {
     hm: `${d.getHours()}h${String(d.getMinutes()).padStart(2, '0')}`, err: run.errors, secs: Math.round(secs),
     key: c.mixKeys ? 'armures mélangées' : (KEYS.find(k => k[0] === +c.sig) || [0, ''])[1],
     inp: c.input === 'midi' ? 'piano USB' : c.input === 'piano' ? 'piano (micro)' : 'voix',
+    src: tour ? (tour.kind === 'random' ? 'série aléatoire' : `parcours niveau ${tour.lvl}, ${tour.i + 1}/${tour.steps.length}`) : '',
     lvl: c.mode === 'chords' ? `niveau ${c.chordLevel} · ${c.chordShape === 'arp' ? 'arpèges' : 'plaqués'}` : `lignes sup. ${c.ledger}` });
   store.hist = store.hist.slice(-30); save();
   $('resBig').innerHTML = [[fmt(secs), 'temps total'], [per.toFixed(1) + ' s', 'par note'], [pct + ' %', 'justes du 1er coup'], [run.errors, 'erreurs']]
@@ -703,6 +712,7 @@ function finish() {
   $('resMsg').textContent = best === null ? 'Première série avec ces réglages : c\'est ta référence.' :
     per < best ? `Nouveau record pour ces réglages (avant : ${best.toFixed(1)} s par note).` : `Ton record avec ces réglages : ${best.toFixed(1)} s par note.`;
   $('result').classList.add('show');
+  tourFinish(per, pct, cfgTxt);
   say('Série terminée. Bravo pour la régularité !', 'ok');
   renderSide();
   $('result').scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -1011,15 +1021,16 @@ function browserDictation(SR) {
 
 // ---------- Boutons ----------
 function renderPad() {
-  const rh = S.mode !== 'notes' && S.rhythm;
+  const C = (run && run.cfg) || S;
+  const rh = C.mode !== 'notes' && C.mode !== 'chords' && C.rhythm;
   $('alts').innerHTML = [['1', '♯ dièse'], ['-1', '♭ bémol'], ['0', '♮ bécarre']].map(([v, t]) => `<button type="button" data-a="${v}" class="${String(pending.a) === v ? 'arm' : ''}">${t}</button>`).join('');
   $('durs').hidden = !rh;
   $('durs').innerHTML = DURS.map(([v, t]) => `<button type="button" data-u="${v}" class="${pending.u === v ? 'arm' : ''}">${t}</button>`).join('');
   $('noteBtns').innerHTML = NAMES.map((t, i) => `<button type="button" data-l="${i}">${t}</button>`).join('');
-  const ch = S.mode === 'chords';
+  const ch = C.mode === 'chords';
   $('quals').hidden = !ch;
-  if (ch) $('quals').innerHTML = (+S.chordLevel >= 3 ? ['M', 'm', 'dim', '7', 'M7', 'm7', 'm7b5'] : ['M', 'm']).map(q => `<button type="button" data-q="${q}" class="${pending.q === q ? 'arm' : ''}">${QUAL[q]}</button>`).join('');
-  $('padTitle').textContent = S.mode === 'chords' ? 'Sans micro : choisis le type d\'accord, puis touche sa fondamentale' : rh ? 'Sans micro : altération si besoin, figure, puis la note' : 'Sans micro : touche l\'altération si besoin, puis la note';
+  if (ch) $('quals').innerHTML = (+C.chordLevel >= 3 ? ['M', 'm', 'dim', '7', 'M7', 'm7', 'm7b5'] : ['M', 'm']).map(q => `<button type="button" data-q="${q}" class="${pending.q === q ? 'arm' : ''}">${QUAL[q]}</button>`).join('');
+  $('padTitle').textContent = C.mode === 'chords' ? 'Sans micro : choisis le type d\'accord, puis touche sa fondamentale' : rh ? 'Sans micro : altération si besoin, figure, puis la note' : 'Sans micro : touche l\'altération si besoin, puis la note';
 }
 $('pad').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -1086,7 +1097,7 @@ $('say').addEventListener('keydown', e => {
 $('sayClr').addEventListener('click', () => { $('say').value = ''; resetPhrase(); clearTimeout(timer); $('say').focus(); });
 $('skip').addEventListener('click', skip);
 $('restart').addEventListener('click', () => { newRun(); say('Nouvelle série. Dis la note.', ''); });
-$('again').addEventListener('click', () => { newRun(); say('C\'est reparti. Dis la note.', ''); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+$('again').addEventListener('click', () => { if (tour && tour.kind === 'random') startRandom(); else if (tour && tour.i + 1 >= tour.steps.length && tour.res.length === tour.steps.length && $('again').textContent === 'Refaire le parcours') startTour(); else if (tour) startStep(); else newRun(); say('C\'est reparti. Dis la note.', ''); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 $('jcopy').addEventListener('click', () => { const txt = journal.join('\n') || '(vide)'; navigator.clipboard.writeText(txt).then(() => { $('jcopy').textContent = 'Copié !'; setTimeout(() => $('jcopy').textContent = 'Copier le journal', 1500); }).catch(() => { $('jlist').focus(); }); });
 $('jclear').addEventListener('click', () => { journal.length = 0; $('jlist').textContent = ''; });
 function resultsText() {
@@ -1094,8 +1105,8 @@ function resultsText() {
   const L = [`Lecture à la dictée : mes résultats (copiés le ${d.getDate()}/${d.getMonth() + 1} à ${d.getHours()}h${String(d.getMinutes()).padStart(2, '0')})`, '', 'Dernières séries (de la plus ancienne à la plus récente) :'];
   const h = store.hist.slice(-15);
   if (!h.length) L.push('(aucune série terminée)');
-  h.forEach(x => L.push('- ' + [x.date + (x.hm ? ' ' + x.hm : ''), x.cfg, x.key, x.lvl, x.inp, `${x.n} ${x.cfg && x.cfg.startsWith('accords') ? 'accords' : 'notes'}`,
-    `${String(x.per.toFixed(1)).replace('.', ',')} s par ${x.cfg && x.cfg.startsWith('accords') ? 'accord' : 'note'}`, `${x.pct} % justes du 1er coup`,
+  h.forEach(x => L.push('- ' + [x.date + (x.hm ? ' ' + x.hm : ''), x.src, x.cfg, x.key, x.lvl, x.inp, `${x.n} ${/^(accords|arpèges)/.test(x.cfg || '') ? 'accords' : 'notes'}`,
+    `${String(x.per.toFixed(1)).replace('.', ',')} s par ${/^(accords|arpèges)/.test(x.cfg || '') ? 'accord' : 'note'}`, `${x.pct} % justes du 1er coup`,
     x.err != null ? `${x.err} erreur${x.err > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')));
   const m = Object.entries(store.miss).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 12);
   L.push('', 'Mes pièges (les plus ratés) :');
@@ -1109,6 +1120,73 @@ $('rcopy').addEventListener('click', () => {
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done).catch(() => { $('rtext').hidden = false; $('rtext').value = txt; $('rtext').select(); });
   else { $('rtext').hidden = false; $('rtext').value = txt; $('rtext').select(); }
 });
+// ---------- Série aléatoire et parcours ----------
+const STEP_NAMES = { sol: 'notes, clé de sol', fa: 'notes, clé de fa', accSol: 'accords, clé de sol', accFa: 'accords, clé de fa', arpSol: 'arpèges, clé de sol', arpFa: 'arpèges, clé de fa' };
+const ORDERS = {
+  his: ['sol', 'sol', 'fa', 'fa', 'accSol', 'accFa', 'arpSol', 'arpFa'],
+  alt: ['sol', 'fa', 'sol', 'fa', 'accSol', 'accFa', 'arpSol', 'arpFa'],
+  clef: ['sol', 'sol', 'accSol', 'arpSol', 'fa', 'fa', 'accFa', 'arpFa'],
+  shuffle: null
+};
+// Niveaux du parcours : une armure par niveau, accords de plus en plus riches
+const LEVELS = [[0, 'Do majeur'], [1, 'Sol majeur'], [-1, 'Fa majeur'], [2, 'Ré majeur'], [-2, 'Si♭ majeur'], [3, 'La majeur'], [-3, 'Mi♭ majeur'], [4, 'Mi majeur / do♯ mineur']];
+const tourLvl = () => Math.min(8, Math.max(1, +store.tourLvl || 1));
+function levelCfg(n) { return { sig: LEVELS[n - 1][0], mixKeys: false, accid: false, chordLevel: n <= 3 ? '1' : n <= 6 ? '2' : '3', ledger: n <= 4 ? '1' : '2' }; }
+function levelTxt(n) { const [sg, name] = LEVELS[n - 1]; return `Niveau ${n} · ${name} · ${sg === 0 ? 'aucune altération' : sigText(sg)}`; }
+function stepCfg(k) {
+  const len = +(S.tourLen || 10), notesMode = S.mode === 'chords' ? 'line' : S.mode;
+  const clef = /Fa|^fa/.test(k) ? 'bass' : 'treble';
+  const lv = tour && tour.kind === 'tour' ? levelCfg(tour.lvl) : {};
+  if (k === 'sol' || k === 'fa') return Object.assign(lv, { mode: notesMode, clef, len: String(len) });
+  return Object.assign(lv, { mode: 'chords', clef, chordShape: k.startsWith('arp') ? 'arp' : 'block', len: String(k.startsWith('arp') ? Math.max(3, Math.round(len / 3)) : Math.max(4, Math.round(len / 2))) });
+}
+function startStep() { const k = tour.steps[tour.i]; newRun(stepCfg(k)); say(`${tour.kind === 'random' ? 'Série aléatoire' : `Série ${tour.i + 1} sur ${tour.steps.length}`} : ${STEP_NAMES[k]}.`, ''); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+function startRandom() { tour = { kind: 'random', steps: [pick(Object.keys(STEP_NAMES))], i: 0, res: [] }; startStep(); }
+function startTour() {
+  let steps = ORDERS[S.tourOrder || 'his'];
+  if (!steps) { steps = ORDERS.his.slice(); for (let i = steps.length - 1; i > 0; i--) { const j = rnd(i + 1); [steps[i], steps[j]] = [steps[j], steps[i]]; } }
+  tour = { kind: 'tour', steps, i: 0, res: [], lvl: tourLvl() }; startStep();
+}
+function renderTour() {
+  const b = $('tourInfo'); if (!b) return;
+  if (!tour) { b.hidden = true; return; }
+  const k = tour.steps[tour.i];
+  b.hidden = false;
+  $('tourTxt').textContent = tour.kind === 'random' ? `Série aléatoire : ${STEP_NAMES[k]}` : `${levelTxt(tour.lvl)}. Série ${tour.i + 1} sur ${tour.steps.length} : ${STEP_NAMES[k]}` + (tour.steps[tour.i + 1] ? ` (ensuite : ${STEP_NAMES[tour.steps[tour.i + 1]]})` : ' (dernière)');
+}
+function tourFinish(per, pct, cfgTxt) {
+  $('tourNext').hidden = true; $('again').textContent = 'Recommencer';
+  if (!tour) return;
+  tour.res.push({ k: tour.steps[tour.i], per, pct, err: run.errors });
+  if (tour.kind === 'random') { $('again').textContent = 'Autre série aléatoire'; return; }
+  if (tour.i + 1 < tour.steps.length) {
+    $('tourNext').hidden = false; $('tourNext').textContent = `Série suivante (${tour.i + 2}/${tour.steps.length}) : ${STEP_NAMES[tour.steps[tour.i + 1]]}`;
+    $('again').textContent = 'Refaire cette série';
+  } else {
+    const r = tour.res, avg = Math.round(r.reduce((a, x) => a + x.pct, 0) / r.length);
+    const worst = r.slice().sort((a, b) => a.pct - b.pct || b.per - a.per)[0];
+    store.tourOk = avg >= 95 ? (store.tourOk || 0) + 1 : 0; save();
+    const up = store.tourOk >= 2 && tour.lvl < 8;
+    $('tourNext').hidden = !up;
+    if (up) $('tourNext').textContent = `Passer au niveau ${tour.lvl + 1} : ${LEVELS[tour.lvl][1]}`;
+    const adv = up ? `Deux parcours de suite à 95 % ou plus : tu peux passer au niveau ${tour.lvl + 1}.` : avg >= 95 ? 'Encore un parcours à 95 % ou plus et je te propose le niveau suivant.' : 'Pour monter de niveau : deux parcours de suite à 95 % ou plus.';
+    $('resMsg').innerHTML = `<b>Parcours terminé (niveau ${tour.lvl}) !</b> ${avg} % justes du 1er coup en moyenne. ${worst.pct < 95 ? `À retravailler : ${STEP_NAMES[worst.k]} (${worst.pct} %). ` : ''}${adv}<br>` +
+      r.map((x, i) => `${i + 1}. ${STEP_NAMES[x.k]} : ${x.per.toFixed(1)} s, ${x.pct} %`).join('<br>');
+    $('again').textContent = 'Refaire le parcours';
+  }
+}
+$('btnRandom').addEventListener('click', () => { unlockAudio(); startRandom(); });
+$('btnTour').addEventListener('click', () => { unlockAudio(); startTour(); });
+$('tourStop').addEventListener('click', () => newRun());
+$('tourNext').addEventListener('click', () => {
+  if (tour.i + 1 >= tour.steps.length) { setLvl(tour.lvl + 1); startTour(); return; }
+  tour.i++; startStep();
+});
+function setLvl(n) { n = Math.min(8, Math.max(1, n)); if (n !== tourLvl()) store.tourOk = 0; store.tourLvl = n; save(); $('tourLvl').value = String(n); $('lvlInfo').textContent = levelTxt(n); }
+$('tourLvl').innerHTML = LEVELS.map(([sg, name], i) => `<option value="${i + 1}">${i + 1}. ${name}</option>`).join('');
+$('tourLvl').addEventListener('change', () => setLvl(+$('tourLvl').value));
+setLvl(tourLvl());
+['tourOrder', 'tourLen'].forEach(id => { $(id).value = S[id] || (id === 'tourOrder' ? 'his' : '10'); $(id).addEventListener('change', () => { S[id] = $(id).value; persist(); }); });
 $('rcopy2').addEventListener('click', () => { $('rcopy').click(); $('rcopy2').textContent = 'Copié !'; setTimeout(() => $('rcopy2').textContent = 'Copier mes résultats', 2500); });
 $('clearMiss').addEventListener('click', () => { store.miss = {}; save(); renderSide(); });
 document.addEventListener('keydown', e => {
