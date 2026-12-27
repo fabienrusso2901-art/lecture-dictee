@@ -18,8 +18,10 @@
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
 header{background:var(--band);color:var(--bandInk);padding:18px 16px 70px}
+header select{background:#2a3060;color:#fff;border-color:#454c86}
 header .in,main{max-width:900px;margin:0 auto}
 h1{font:800 clamp(30px,6vw,46px)/1.05 "Playfair Display",Georgia,serif;margin:0 0 6px}
+.quick{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 14px;margin-top:12px}.quick label{color:#c9c6e8;margin:0 0 4px}
 header p{margin:0;color:#c9c6e8;font-size:15px}
 .stats{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:14px;font-size:14px;color:#c9c6e8}
 .stats b{display:block;font-size:24px;color:#fff;font-variant-numeric:tabular-nums}
@@ -84,13 +86,17 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 <body>
 <header><div class="in">
 <h1>Lecture à la dictée</h1>
-<p>Dis le nom de la note à voix haute. On n'avance que si c'est juste.</p>
+<p>Lis la note, puis dis-la, touche-la ou joue-la sur ton piano.</p>
 <div class="stats" aria-live="polite">
 <span><b id="sCount">0/20</b>notes</span>
 <span><b id="sTime">0:00</b>chrono</span>
 <span><b id="sFirst">–</b>justes du 1er coup</span>
 <span><b id="sErr">0</b>erreurs</span>
 </div>
+<div class="quick"><div><label for="input">Je réponds</label>
+<select id="input"><option value="voice">En disant la note</option><option value="piano">En jouant la note au piano (micro)</option><option value="midi">Avec mon piano relié en USB (le plus précis)</option></select></div>
+<div><label for="mode">Exercice</label>
+<select id="mode"><option value="notes">Note par note</option><option value="line">Ligne de partition</option><option value="free">Lecture libre : toute la ligne, correction à la fin</option></select></div></div>
 </div></header>
 <main>
 <div class="sheet" id="sheet"><span class="tag" id="tag"></span><div id="staff" role="img" aria-label="Portée"></div></div>
@@ -132,10 +138,8 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 <details class="card" id="settings" open>
 <summary>Réglages</summary>
 <div class="grid2">
-<div><label for="input">Je réponds</label>
-<select id="input"><option value="voice">En disant la note</option><option value="piano">En jouant la note au piano (micro)</option><option value="midi">Avec mon piano relié en USB (le plus précis)</option></select></div>
-<div><label for="mode">Exercice</label>
-<select id="mode"><option value="notes">Note par note</option><option value="line">Ligne de partition</option><option value="free">Lecture libre : toute la ligne, correction à la fin</option></select></div>
+
+
 <div><label for="clef">Clé</label>
 <select id="clef"><option value="treble">Clé de sol</option><option value="bass">Clé de fa</option><option value="both">Les deux, mélangées</option></select></div>
 <div><label for="sig">Armure (majeur / relatif mineur)</label>
