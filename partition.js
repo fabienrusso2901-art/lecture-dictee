@@ -79,6 +79,10 @@ function onMidi(e) {
   const ts = e.timeStamp || performance.now();
   if (cmd === 0x90 && d2 > 0) noteOn(d1, d2, ts);
   else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) noteOff(d1, ts);
+  else if (cmd === 0xb0 && d1 === 64 && rec) { // pédale de sustain
+    const down = d2 >= 64, p = rec.pos(ts);
+    if (down !== rec.pedDown && p > -2) { rec.notes.push({ ped: down ? 1 : 0, t: +p.toFixed(3) }); rec.pedDown = down; if (down) render(); }
+  }
 }
 function noteOn(m, v, ts) {
   if (!rec) return;
@@ -94,7 +98,7 @@ function noteOff(m, ts) {
 // ---------- Enregistrement ----------
 function takeEnd() { // première mesure libre après la dernière prise
   const M = meter().len; let end = 0;
-  st.takes.concat(rec ? [rec.notes] : []).forEach(t => t.forEach(n => { end = Math.max(end, quant(n.off)); }));
+  st.takes.concat(rec ? [rec.notes] : []).forEach(t => t.forEach(n => { if (n.m !== undefined) end = Math.max(end, quant(n.off)); }));
   return Math.ceil(end / M) * M;
 }
 function startRec(append) {
@@ -129,7 +133,7 @@ function stopRec() {
   clearInterval(rec.timer);
   const end = rec.pos(performance.now());
   held.forEach(n => { n.off = end; rec.notes.push(n); }); held.clear();
-  if (rec.notes.length) st.takes.push(rec.notes.filter(n => n.off > -1).map(n => ({ m: n.m, v: n.v, on: +n.on.toFixed(3), off: +n.off.toFixed(3) })));
+  if (rec.notes.some(n => n.m !== undefined)) st.takes.push(rec.notes.filter(n => n.ped !== undefined || n.off > -1).map(n => n.ped !== undefined ? n : ({ m: n.m, v: n.v, on: +n.on.toFixed(3), off: +n.off.toFixed(3) })));
   rec = null; save();
   $('beat').innerHTML = '';
   say(st.takes.length ? 'Voilà ta partition. Tu peux la réécouter, enregistrer à la suite ou la télécharger.' : 'Aucune note enregistrée.', '');
@@ -147,11 +151,17 @@ const quant = x => { const g = +st.quant; return Math.max(0, Math.round(x / g) *
 function events() { // notes quantifiées : { m, s, e } en doubles croches
   const g = +st.quant, out = [];
   st.takes.concat(rec ? [rec.notes] : []).forEach(t => t.forEach(n => {
+    if (n.m === undefined) return;
     const s = quant(n.on); let e = quant(n.off);
     if (e <= s) e = s + g;
     out.push({ m: n.m, s, e, v: n.v });
   }));
   return out.sort((a, b) => a.s - b.s || a.m - b.m);
+}
+function pedals() { // reprises de pédale (on relève et on remet) : positions quantifiées des appuis
+  const out = [];
+  st.takes.concat(rec ? [rec.notes] : []).forEach(t => t.forEach(n => { if (n.ped === 1) out.push(quant(n.t)); }));
+  return [...new Set(out)].sort((a, b) => a - b);
 }
 // Une main = une suite de groupes (accords) et de silences, sans chevauchement
 function handLine(evs) {
@@ -210,6 +220,9 @@ function build() {
 // ---------- Dessin ----------
 let lastBuild = null;
 function render() {
+  const home = st.view === 'home';
+  $('score').hidden = home; $('home').hidden = !home; $('homeOpts').hidden = !home; $('homeHelp').hidden = !home;
+  if (home) { renderHome(); buttons(); return; }
   const el = $('score'); el.innerHTML = '';
   const B = build(); lastBuild = B;
   const sig = st.key, W = Math.max(320, el.clientWidth || 900);
@@ -289,6 +302,85 @@ function render() {
 }
 window.addEventListener('resize', () => { clearTimeout(render.t); render.t = setTimeout(render, 200); });
 
+// ---------- Feuille maison (sans portée) ----------
+// Main droite en bleu en haut (doigté au-dessus), main gauche en rouge en bas (doigté en dessous),
+// notes jouées ensemble collées et soulignées, ↑ rouge = reprise de pédale, une bande par mesure.
+// Octave : ← = prendre la note plus grave que celle qui tombe sous la main, → = plus aiguë.
+function noteTxt(m) {
+  const s = spell(m, st.key);
+  return FR[s.L] + (s.a === 1 ? '#' : s.a === -1 ? 'b' : '') + (st.octMark === 'num' ? `<sub>${s.oct}</sub>` : '');
+}
+function noteHTML(m, up) { const t = noteTxt(m); return up ? t.replace(/^[^#b<]+/, x => x.toUpperCase()) : t;
+}
+const dia = m => { const s = spell(m, st.key); return s.L + 7 * s.oct; };
+function fingering(groups, right) { // doigtés proposés : la main se déplace le moins possible
+  let anchor = null; // degré sous le pouce (main droite) ou sous le 5 (main gauche) : la main couvre anchor..anchor+4
+  return groups.map(g => {
+    const ds = g.ms.map(dia), lo = Math.min(...ds), hi = Math.max(...ds);
+    if (hi - lo > 4) { anchor = lo; const k = ds.length; return ds.map((d, i) => right ? [1, 2, 3, 5][i === k - 1 ? 3 : Math.min(2, i)] : [5, 3, 2, 1][i === k - 1 ? 3 : Math.min(2, i)]); }
+    if (anchor === null || lo < anchor) anchor = lo; // la note la plus grave sous le pouce (droite) ou le 5 (gauche)
+    else if (hi > anchor + 4) anchor = hi - 4;
+    return ds.map(d => { const r = Math.max(0, Math.min(4, d - anchor)); return right ? r + 1 : 5 - r; });
+  });
+}
+function arrows(groups) { // flèche quand la note n'est pas la plus proche de ce nom par rapport à la note précédente de la même main
+  let prev = null;
+  return groups.map(g => {
+    const out = g.ms.map(m => {
+      if (prev === null) return '';
+      const ref = prev.reduce((a, b) => Math.abs(b - m) < Math.abs(a - m) ? b : a);
+      const near = m - 12 * Math.round((m - ref) / 12);
+      if (m === near || Math.abs(m - ref) < (+st.arrowMin || 8)) return ''; // à portée de main : pas de flèche
+      return m < near ? '←' : '→';
+    });
+    prev = g.ms.concat([...g.up].map(x => x + 12)); return out;
+  });
+}
+// Octave jouée d'une main (pouce et 5) : les deux notes deviennent une seule, écrite en MAJUSCULES
+function mergeOct(groups) {
+  return groups.map(g => {
+    const up = new Set(), keep = [];
+    g.ms.forEach(m => { if (g.ms.includes(m + 12) && !up.has(m)) { up.add(m); } });
+    g.ms.forEach(m => { if (up.has(m - 12)) return; keep.push(m); });
+    return { ...g, ms: keep, up };
+  });
+}
+function renderHome() {
+  const B = build(), M = B.M, evs = events(), peds = pedals();
+  const R = mergeOct(handLine(evs.filter(n => n.m >= st.split))), L = mergeOct(handLine(evs.filter(n => n.m < st.split)));
+  const fR = fingering(R, true), fL = fingering(L, false), aR = arrows(R), aL = arrows(L);
+  st.fingers = st.fingers || {}; st.arrows = st.arrows || {};
+  // retours à la ligne : automatiques tous les W, ou là où il a coupé à la main (st.breaks)
+  const W = M * (+st.homePer || 2), endAll = B.nMeas * M;
+  const mb = (st.breaks || []).slice().sort((a, b) => a - b), starts = [0];
+  for (let a = 0; ;) { const man = mb.find(x => x > a && x < a + W); const nx = man !== undefined ? man : a + W; if (nx >= endAll) break; starts.push(nx); a = nx; }
+  let bandStart = 0;
+  const cell = (g, f, ar, h) => `<span class="grp${g.ms.length > 1 ? ' tog' : ''}" data-s="${g.s}" style="left:${(g.s - bandStart) / W * 92 + 2}%">` +
+    g.ms.map((m, i) => {
+      const key = `${h}:${g.s}:${m}`, fv = key in st.fingers ? st.fingers[key] : g.up.has(m) ? 0 : f[i];
+      const av = st.octMark === 'arrows' ? (key in st.arrows ? st.arrows[key] : ar[i]) : '';
+      const fing = `<b class="fg" data-k="${key}" data-f="${fv}" title="Clique pour changer le doigté">${av ? `<i class="ar" data-k="${key}" data-a="${av}">${av}</i>` : ''}${fv || (g.up.has(m) ? '' : '·')}</b>`;
+      return `<span class="nc">${fing}<span class="nm" data-k="${key}" data-a="${av}" title="Clique pour ajouter ou enlever une flèche d'octave">${noteHTML(m, g.up.has(m))}</span></span>`;
+    }).join('') + '</span>';
+  let html = `<h2 class="htitle">${esc(st.title || '')}</h2>`;
+  for (let b = 0; b < starts.length; b++) {
+    const a = starts[b], z = starts[b + 1] !== undefined ? starts[b + 1] : endAll, inB = g => g.s >= a && g.s < z; bandStart = a;
+    html += `<div class="band"><div class="rh">${R.map((g, i) => inB(g) ? cell(g, fR[i], aR[i], 'R') : '').join('')}</div>` +
+      `<div class="pd">${peds.filter(p => p >= a && p < z && p > 0).map(p => `<span class="up" style="left:${(p - a) / W * 92 + 2}%">↑</span>`).join('')}</div>` +
+      `<div class="lh">${L.map((g, i) => inB(g) ? cell(g, fL[i], aL[i], 'L') : '').join('')}</div></div>`;
+  }
+  $('home').innerHTML = html;
+}
+$('home').addEventListener('click', e => {
+  if (cutMode) { const g = e.target.closest('.grp'); if (!g) return; const s0 = +g.dataset.s; st.breaks = st.breaks || [];
+    const i = st.breaks.indexOf(s0); if (i >= 0) st.breaks.splice(i, 1); else if (s0 > 0) st.breaks.push(s0); save(); renderHome(); return; }
+  const nm = e.target.closest('.nm, .ar');
+  if (nm && st.octMark === 'arrows') { const nx = { '': '←', '←': '→', '→': '' }[nm.dataset.a || '']; st.arrows[nm.dataset.k] = nx; save(); renderHome(); return; }
+  const b = e.target.closest('.fg'); if (!b) return;
+  st.fingers[b.dataset.k] = ((+b.dataset.f || 0) + 1) % 6; // 1→2→3→4→5→(aucun)→1
+  save(); renderHome();
+});
+
 // ---------- Réécoute ----------
 function stopPlay() { if (playing) { playing.stop(); playing = null; } buttons(); $('play').textContent = '▶ Réécouter'; }
 function play() {
@@ -346,6 +438,7 @@ function toMIDI() {
     [0, [0xff, 0x59, 2, st.key & 255, 0]]
   ];
   evs.forEach(n => { ev.push([n.s * T, [0x90, n.m, Math.min(127, n.v || 80)]]); ev.push([n.e * T - 1, [0x80, n.m, 0]]); });
+  pedals().forEach(p => { if (p > 0) ev.push([p * T - 2, [0xb0, 64, 0]]); ev.push([p * T + 1, [0xb0, 64, 127]]); });
   ev.sort((a, b) => a[0] - b[0] || (a[1][0] === 0x80 ? -1 : 0) - (b[1][0] === 0x80 ? -1 : 0));
   const trk = []; let last = 0;
   ev.forEach(([t, d]) => { trk.push(...vlq(t - last), ...d); last = t; });
@@ -367,8 +460,12 @@ $('stop').addEventListener('click', () => { if (rec) stopRec(); else stopPlay();
 $('play').addEventListener('click', play);
 $('xml').addEventListener('click', () => download(toXML(), fname('.musicxml'), 'application/vnd.recordare.musicxml+xml'));
 $('mid').addEventListener('click', () => download(toMIDI(), fname('.mid'), 'audio/midi'));
+['view', 'octMark', 'homePer'].forEach(id => { $(id).value = st[id] || $(id).value; st[id] = $(id).value; $(id).addEventListener('change', () => { st[id] = $(id).value; save(); render(); }); });
+let cutMode = false;
+$('cut').addEventListener('click', () => { cutMode = !cutMode; $('cut').classList.toggle('on', cutMode); $('cut').textContent = cutMode ? 'Terminé (couper les lignes)' : 'Couper les lignes à la main'; $('home').classList.toggle('cutting', cutMode); });
+$('print').addEventListener('click', () => window.print());
+$('resetF').addEventListener('click', () => { st.fingers = {}; st.arrows = {}; st.breaks = []; save(); render(); });
 $('undo').addEventListener('click', () => { st.takes.pop(); save(); render(); });
 $('clear').addEventListener('click', () => { if (confirm('Effacer toute la partition ?')) { st.takes = []; save(); render(); } });
+window.__part = { st, pedals, renderHome, spell, build, render, toXML, toMIDI, events, setTakes: t => { st.takes = t; render(); } };
 render();
-
-window.__part = { st, spell, build, render, toXML, toMIDI, events, setTakes: t => { st.takes = t; render(); } };

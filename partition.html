@@ -41,6 +41,19 @@ main{padding:0 12px 40px;margin-top:-56px}
 .card h2{font-size:17px;margin:0 0 6px}
 .small{font-size:14px;color:var(--mute)}
 .card ul{margin:6px 0;padding-left:20px}
+.htitle{font:700 22px/1.2 Georgia,serif;text-align:center;margin:6px 0 14px;color:#171a2b}
+.cutting .grp{outline:1px dashed #999;cursor:copy}#cut.on{background:var(--acc);color:#fff}
+.band{border-bottom:2px solid #d9475a;padding:6px 0;font:20px/1.1 "Comic Sans MS","Segoe Print",cursive,sans-serif}
+.band>div{position:relative}.rh{height:52px;color:#1f4fbf}.lh{height:52px;color:#b3122a}.pd{height:24px;color:#b3122a}
+.grp{position:absolute;top:0;display:inline-flex;gap:3px;white-space:nowrap;padding-bottom:2px}
+.grp.tog{border-bottom:2px solid currentColor;border-radius:0 0 8px 8px}
+.nc{display:inline-flex;flex-direction:column;align-items:center}.lh .nc{flex-direction:column-reverse}
+.lh .grp.tog{border-bottom:0;border-top:2px solid currentColor;border-radius:8px 8px 0 0}
+.fg{font:600 15px/1 Inter,sans-serif;cursor:pointer;min-width:14px;text-align:center;margin:2px 0}
+.ar{font-style:normal;margin-right:1px}.nm{cursor:pointer}
+.up{position:absolute;top:0;font:700 22px/1 Inter,sans-serif}
+#home{padding:4px 10px;color:#171a2b}
+@media print{header,.bar,.status,.card,.noprint{display:none!important}main{margin:0;padding:0;max-width:none}.sheet{box-shadow:none;padding:0}.band{break-inside:avoid}}
 </style>
 </head>
 <body>
@@ -69,7 +82,15 @@ main{padding:0 12px 40px;margin-top:-56px}
 </div>
 </div></header>
 <main>
-<div class="sheet"><div id="score"></div></div>
+<div class="bar noprint" style="margin:0 0 10px;align-items:end">
+<div><label for="view" style="color:var(--mute)">Affichage</label><select id="view" style="background:var(--card);color:var(--ink);border-color:var(--line)"><option value="score">Partition (portées)</option><option value="home">Feuille maison (sans portée)</option></select></div>
+<span id="homeOpts" class="bar" style="margin:0;align-items:end">
+<div><label for="octMark" style="color:var(--mute)">Octaves</label><select id="octMark" style="background:var(--card);color:var(--ink);border-color:var(--line)"><option value="arrows">Flèches : ← plus grave, → plus aiguë</option><option value="num">Petit chiffre (do4 = do du milieu)</option><option value="none">Pas indiquées</option></select></div>
+<div><label for="homePer" style="color:var(--mute)">Longueur d'une ligne</label><select id="homePer" style="background:var(--card);color:var(--ink);border-color:var(--line)"><option value="1">Courte (1 mesure)</option><option value="2" selected>Moyenne (2 mesures)</option><option value="3">Longue (3 mesures)</option><option value="4">Très longue (4 mesures)</option></select></div>
+<button type="button" id="cut">Couper les lignes à la main</button><button type="button" id="resetF">Tout remettre comme proposé</button><button type="button" id="print">Imprimer</button></span>
+</div>
+<div class="sheet"><div id="score"></div><div id="home" hidden></div></div>
+<p class="small noprint" id="homeHelp">Feuille maison : clique sur un doigté pour le changer (1 à 5, puis aucun), et sur le nom d'une note pour ajouter ou enlever une flèche d'octave (← plus grave, → plus aiguë). Une note en MAJUSCULES = l'octave jouée d'une main, pouce et 5. « Couper les lignes à la main » : clique sur une note pour commencer une nouvelle ligne avant elle (reclique pour annuler).</p>
 <div class="status" id="status">Relie ton piano, choisis le tempo, la mesure et l'armure, puis enregistre.<span class="beat" id="beat"></span></div>
 <div class="bar">
 <button type="button" id="xml" disabled>Télécharger pour MuseScore (MusicXML)</button>
