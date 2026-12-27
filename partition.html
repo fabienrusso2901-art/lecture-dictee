@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Je joue, ça écrit</title>
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700;800&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f3f1ec,#12141f);--ink:light-dark(#171a2b,#eceef6);--mute:light-dark(#5b6075,#a3a8bd);
+--band:#1d2240;--bandInk:#f4f2ff;--paper:#ffffff;--acc:#e8452c;--ok:#13936f;--line:light-dark(#d9d6cd,#2c3048);--card:light-dark(#ffffff,#1b1e2e);--chip:light-dark(#ebe8df,#262a3e)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+header{background:var(--band);color:var(--bandInk);padding:18px 16px 70px}
+header .in,main{max-width:1100px;margin:0 auto}
+h1{font:800 clamp(28px,5vw,42px)/1.05 "Playfair Display",Georgia,serif;margin:0 0 6px}
+header p{margin:0;color:#c9c6e8;font-size:15px}
+header a{color:#fff}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px 14px;margin-top:14px}
+label{display:block;color:#c9c6e8;font-size:14px;margin:0 0 4px}
+select,input[type=number],input[type=text]{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px;border:1px solid #454c86;background:#2a3060;color:#fff;padding:6px 10px}
+.check{display:flex;gap:8px;align-items:center;color:#c9c6e8;font-size:14px;min-height:44px}
+button{font:inherit;cursor:pointer;border:0;border-radius:10px;min-height:44px;padding:8px 16px;background:var(--chip);color:var(--ink)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.bar .rec{background:var(--acc);color:#fff;font-weight:700}
+.bar .main{background:#fff;color:#1d2142;font-weight:700}
+main{padding:0 12px 40px;margin-top:-56px}
+.sheet{background:var(--paper);border-radius:14px;box-shadow:0 10px 30px #0003;padding:10px 8px;min-height:180px;color:#171a2b}
+#score svg{display:block;width:100%;height:auto}
+.status{margin:12px 2px;font-size:17px;font-weight:600;min-height:26px}
+.status.rec{color:var(--acc)}
+.beat{display:inline-flex;gap:6px;vertical-align:middle;margin-left:10px}
+.beat i{width:14px;height:14px;border-radius:50%;background:var(--line)}
+.beat i.on{background:var(--acc)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-top:14px}
+.card h2{font-size:17px;margin:0 0 6px}
+.small{font-size:14px;color:var(--mute)}
+.card ul{margin:6px 0;padding-left:20px}
+</style>
+</head>
+<body>
+<header><div class="in">
+<h1>Je joue, ça écrit</h1>
+<p>Joue sur ton piano relié en USB, au métronome : la page écrit la partition sur deux portées. <a href="./">← Lecture à la dictée</a></p>
+<div class="grid">
+<div><label for="tempo">Tempo (noire =)</label><input type="number" id="tempo" min="30" max="200" value="72"></div>
+<div><label for="meter">Mesure</label><select id="meter"><option value="4/4">4/4</option><option value="3/4">3/4</option><option value="2/4">2/4</option><option value="6/8">6/8</option></select></div>
+<div><label for="key">Armure</label><select id="key"></select></div>
+<div><label for="quant">Plus petite valeur</label><select id="quant"><option value="2">Croche</option><option value="1">Double croche</option></select></div>
+<div><label for="split">Main gauche sous</label><select id="split"></select></div>
+<div><label for="title">Titre</label><input type="text" id="title" value="Mon morceau"></div>
+</div>
+<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
+<label class="check"><input type="checkbox" id="click" checked> Clic du métronome pendant que je joue</label>
+<label class="check"><input type="checkbox" id="countin" checked> Une mesure de décompte avant de commencer</label>
+</div>
+<div class="bar">
+<button type="button" id="connect" class="main">Relier le piano</button>
+<button type="button" id="rec" class="rec" disabled>● Enregistrer</button>
+<button type="button" id="more" disabled>● Enregistrer à la suite</button>
+<button type="button" id="stop" disabled>■ Arrêter</button>
+<button type="button" id="play" disabled>▶ Réécouter</button>
+<select id="out" style="width:auto;min-width:200px"><option value="synth">Son de l'ordinateur</option></select>
+</div>
+</div></header>
+<main>
+<div class="sheet"><div id="score"></div></div>
+<div class="status" id="status">Relie ton piano, choisis le tempo, la mesure et l'armure, puis enregistre.<span class="beat" id="beat"></span></div>
+<div class="bar">
+<button type="button" id="xml" disabled>Télécharger pour MuseScore (MusicXML)</button>
+<button type="button" id="mid" disabled>Télécharger en MIDI</button>
+<button type="button" id="undo" disabled>Effacer la dernière prise</button>
+<button type="button" id="clear" disabled>Tout effacer</button>
+</div>
+<div class="card"><h2>Comment ça marche</h2>
+<ul>
+<li>Le métronome bat pendant que tu joues. Chaque note est placée sur la case de temps la plus proche (croche ou double croche, selon ton choix). Garde le tempo du clic, sinon les durées seront fausses.</li>
+<li>Les notes sous le point de partage vont en clé de fa, les autres en clé de sol. Si tes mains se croisent, change le point de partage : la partition se réécrit tout de suite.</li>
+<li>La pédale n'est pas notée : c'est le moment où tu lâches la touche qui compte.</li>
+<li>Pour corriger ou ajouter des nuances, télécharge le fichier MusicXML et ouvre-le dans MuseScore (gratuit).</li>
+</ul>
+<p class="small">Ce qui reste approximatif : les rythmes rapides ou très libres (rubato), les notes jouées un peu avant le temps, et la séparation des mains autour du point de partage. Plus tu joues régulièrement au clic, plus la partition est juste.</p>
+</div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/vexflow@4.2.3/build/cjs/vexflow-bravura.js"></script>
+<script src="partition.js"></script>
+</body>
+</html>
