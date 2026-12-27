@@ -49,11 +49,36 @@ function normWord(w) {
     .replace(/d'eau/g, 'do').replace(/[’'`\-–_.,;:!?«»"()…]/g, ' ')
     .replace(/([a-z])([#♯♭♮])/g, '$1 $2').trim().split(/\s+/).filter(Boolean);
 }
+
+// Mots collés renvoyés par la reconnaissance (« récit » = ré si, « rémi » = ré mi…) : on les redécoupe en notes.
+const PIECES = {
+  do: ['do', 'dos', 'dot', 'deau'], re: ['re', 'rai', 'raie', 'rez', 'ret'], mi: ['mi', 'mie', 'mis', 'mit', 'mil'],
+  fa: ['fa', 'fas', 'fat', 'far'], sol: ['sol', 'sole', 'saul', 'saule'], la: ['la', 'las', 'lat', 'lac'],
+  si: ['si', 'ci', 'cit', 'cie', 'scie', 'six', 'sis', 'sy'],
+  diese: ['diese', 'dieze'], bemol: ['bemol'], becarre: ['becarre', 'becar'],
+  noire: ['noire', 'noir'], blanche: ['blanche'], ronde: ['ronde'], croche: ['croche'], double: ['double']
+};
+const PIECE_LIST = Object.entries(PIECES).flatMap(([k, vs]) => vs.map(v => [v, k]));
+function splitGlued(tk) {
+  if (tk.length < 3 || !/^[a-z]+$/.test(tk)) return null;
+  const best = new Array(tk.length + 1).fill(null); best[0] = [];
+  for (let i = 0; i < tk.length; i++) {
+    if (!best[i]) continue;
+    for (const [v, k] of PIECE_LIST) {
+      if (tk.startsWith(v, i)) {
+        const cand = best[i].concat(k), j = i + v.length;
+        if (!best[j] || cand.length < best[j].length) best[j] = cand;
+      }
+    }
+  }
+  const r = best[tk.length];
+  return r && r.length >= 2 ? r : null;
+}
 // Renvoie les notes trouvées, chacune avec l'index du dernier mot qui la compose (we)
 function parse(text, from) {
   const words = text.trim().split(/\s+/).filter(Boolean);
   const toks = [];
-  words.forEach((w, wi) => { if (wi >= (from || 0)) normWord(w).forEach(t => toks.push([t, wi])); });
+  words.forEach((w, wi) => { if (wi >= (from || 0)) normWord(w).forEach(t => { const sp = W[t] ? null : splitGlued(t); (sp || [t]).forEach(x => toks.push([x, wi])); }); });
   // recoller « bé mol », « b mol », « bé carre », « double croche »
   for (let i = 0; i < toks.length - 1; i++) {
     const a = toks[i][0], b = toks[i + 1][0];
@@ -65,7 +90,7 @@ function parse(text, from) {
   for (let i = 0; i < toks.length; i++) {
     const [tk, wi] = toks[i], w = W[tk];
     if (!w) continue;
-    if ('l' in w) { cur = { l: w.l, a: null, u: null, dblPending: false, we: wi }; items.push(cur); }
+    if ('l' in w) { cur = { l: w.l, a: null, u: null, dblPending: false, ws: wi, we: wi, sub: items.filter(x => x.ws === wi).length }; items.push(cur); }
     else if (!cur) continue;
     else if ('a' in w) { if (cur.a === null) { cur.a = w.a; cur.we = wi; } }
     else if ('dbl' in w) {
@@ -363,7 +388,11 @@ function renderSide() {
 }
 
 // ---------- Dictée ----------
-let dict = null, phraseUsed = 0, timer = null, listening = false;
+let dict = null, phraseUsed = 0, skipInWord = 0, timer = null, listening = false;
+// Position déjà traitée dans la phrase : mot n° phraseUsed, dont les skipInWord premières notes (un mot peut en contenir plusieurs, « récit » = ré si)
+const resetPhrase = () => { phraseUsed = 0; skipInWord = 0; };
+const consume = it => { phraseUsed = it.ws; skipInWord = it.sub + 1; };
+const consumed = it => it.ws < phraseUsed || (it.ws === phraseUsed && it.sub < skipInWord);
 
 let lastFinal = '', lastFinalT = 0;
 const unheard = [];
@@ -378,17 +407,17 @@ function handleText(text, final, slow) {
   clearTimeout(timer);
   if (final) {
     const now = Date.now();
-    if (text.trim() === lastFinal && now - lastFinalT < 1500 && phraseUsed === 0) return; // doublon de Safari
+    if (text.trim() === lastFinal && now - lastFinalT < 1500 && phraseUsed === 0 && skipInWord === 0) return; // doublon de Safari
     lastFinal = text.trim(); lastFinalT = now;
   }
   const words = text.trim().split(/\s+/).filter(Boolean);
-  if (phraseUsed > words.length) phraseUsed = words.length; // le texte a été corrigé en route
+  if (phraseUsed >= words.length && words.length) { phraseUsed = words.length; skipInWord = 0; } // le texte a été raccourci en route
   const fresh = words.slice(phraseUsed).join(' ');
   if (fresh) $('heard').textContent = `Entendu : « ${fresh} »`;
-  const items = parse(text, phraseUsed);
+  const items = parse(text, phraseUsed).filter(it => !consumed(it));
   if (!items.length) {
     if (final && fresh) noteUnheard(fresh);
-    if (final) phraseUsed = 0;
+    if (final) resetPhrase();
     return;
   }
   for (let i = 0; i < items.length; i++) {
@@ -396,20 +425,20 @@ function handleText(text, final, slow) {
     const n = current(); if (!n || run.over) return;
     const e = expected(n), j = judge(it, n);
     const ready = j.ok && (it.a !== null || e.a === 0) && (e.u === null || it.u !== null); // note naturelle : validée tout de suite, sans attendre
-    if (j.ok && (complete || ready)) { phraseUsed = it.we + 1; answer(it); continue; }
+    if (j.ok && (complete || ready)) { consume(it); answer(it); continue; }
     if (complete) {
       // tolérance : une note fausse suivie d'une note juste dans la même phrase = simple correction, pas d'erreur comptée
       const later = items.slice(i + 1).some(x => judge(x, n).ok);
-      phraseUsed = it.we + 1;
+      consume(it);
       if (!later) answer(it);
       continue;
     }
     // dernier mot encore en cours : on attend un tout petit peu la suite (« sol » … « bémol »)
     const wait = (j.ok ? 150 : 600) * (slow ? 3 : 1);
-    timer = setTimeout(() => { if (phraseUsed <= it.we) { phraseUsed = it.we + 1; answer(it); } }, wait);
+    timer = setTimeout(() => { if (!consumed(it)) { consume(it); answer(it); } }, wait);
     return;
   }
-  if (final) phraseUsed = 0;
+  if (final) resetPhrase();
 }
 
 function setMicUI(on) {
@@ -423,7 +452,7 @@ function micClick() {
   if (S.input === 'piano') { pianoClick(); return; }
   if (!dict) { say('La voix n\'est pas disponible ici. Utilise les boutons en dessous.', 'bad'); return; }
   if (dict.active()) { dict.stop().catch(() => {}); return; }
-  phraseUsed = 0;
+  resetPhrase();
   startClock();
   const p = useLang ? dict.start({ language: 'fr' }) : dict.start();
   if (dict.isBrowser) startMeter();
@@ -540,12 +569,12 @@ function browserDictation(SR) {
   const setState = (st, reason) => { state = st; h.s.forEach(fn => fn({ state: st, reason })); };
   function make() {
     const r = new SR();
-    r.lang = 'fr-FR'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+    r.lang = 'fr-FR'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 5;
     r.onresult = e => {
       let interim = '';
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const t = e.results[i][0].transcript;
-        if (e.results[i].isFinal) { h.p.forEach(fn => fn({ text: '' })); h.f.forEach(fn => fn({ text: t })); }
+        if (e.results[i].isFinal) { const alts = Array.from(e.results[i]).map(a => a.transcript); h.p.forEach(fn => fn({ text: '' })); h.f.forEach(fn => fn({ text: t, alts })); }
         else interim += t;
       }
       if (interim) h.p.forEach(fn => fn({ text: interim }));
@@ -587,7 +616,12 @@ function browserDictation(SR) {
   } catch (e) { dict = null; }
   if (!dict) { $('mic').hidden = true; say('Dis la note dans le champ (micro du clavier), ou touche les boutons.', ''); $('micNote').textContent = 'Le bouton « Parler » n\'existe pas dans ce navigateur ou cette application (iPhone, Safari, appli Claude). Utilise le champ sous la portée avec le micro du clavier, ou les boutons. Sur ordinateur, Chrome ou Edge donnent le bouton « Parler ».'; return; }
   dict.onPartial(({ text }) => { if (text) handleText(text, false); });
-  dict.onFinal(({ text }) => handleText(text, true));
+  dict.onFinal(({ text, alts }) => {
+    // Si la meilleure hypothèse ne contient aucune note, on prend la suivante qui en contient.
+    // Le choix ne dépend jamais de la note attendue : une note fausse reste fausse.
+    if (alts && !parse(text, phraseUsed).filter(it => !consumed(it)).length) { const alt = alts.slice(1).find(a => parse(a).length); if (alt) text = alt; }
+    handleText(text, true);
+  });
   dict.onState(({ state, reason }) => {
     setMicUI(state !== 'idle');
     if (state === 'idle') stopMeter();
@@ -650,15 +684,15 @@ let clrT;
 $('say').addEventListener('focus', unlockAudio);
 $('say').addEventListener('input', () => {
   const v = $('say').value, n = v.trim().split(/\s+/).filter(Boolean).length;
-  if (n < phraseUsed) phraseUsed = n;
+  if (n < phraseUsed) { phraseUsed = n; skipInWord = 0; }
   handleText(v, false, true);
   clearTimeout(clrT);
-  clrT = setTimeout(() => { if ($('say').value.trim().split(/\s+/).filter(Boolean).length <= phraseUsed) { $('say').value = ''; phraseUsed = 0; } }, 2500);
+  clrT = setTimeout(() => { if ($('say').value.trim().split(/\s+/).filter(Boolean).length <= phraseUsed) { $('say').value = ''; resetPhrase(); } }, 2500);
 });
 $('say').addEventListener('keydown', e => {
-  if (e.key === 'Enter') { e.preventDefault(); clearTimeout(clrT); handleText($('say').value, true); $('say').value = ''; phraseUsed = 0; }
+  if (e.key === 'Enter') { e.preventDefault(); clearTimeout(clrT); handleText($('say').value, true); $('say').value = ''; resetPhrase(); }
 });
-$('sayClr').addEventListener('click', () => { $('say').value = ''; phraseUsed = 0; clearTimeout(timer); $('say').focus(); });
+$('sayClr').addEventListener('click', () => { $('say').value = ''; resetPhrase(); clearTimeout(timer); $('say').focus(); });
 $('skip').addEventListener('click', skip);
 $('restart').addEventListener('click', () => { newRun(); say('Nouvelle série. Dis la note.', ''); });
 $('again').addEventListener('click', () => { newRun(); say('C\'est reparti. Dis la note.', ''); window.scrollTo({ top: 0, behavior: 'smooth' }); });
