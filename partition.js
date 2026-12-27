@@ -158,6 +158,7 @@ function events() { // notes quantifiées : { m, s, e } en doubles croches
   }));
   return out.sort((a, b) => a.s - b.s || a.m - b.m);
 }
+const isRight = n => { const o = (st.handOv || {})[`${n.s}:${n.m}`]; return o ? o === 'R' : n.m >= st.split; };
 function pedals() { // reprises de pédale (on relève et on remet) : positions quantifiées des appuis
   const out = [];
   st.takes.concat(rec ? [rec.notes] : []).forEach(t => t.forEach(n => { if (n.ped === 1) out.push(quant(n.t)); }));
@@ -192,7 +193,7 @@ function decomp(pos, len, mlen) { // découpe une durée en figures lisibles, al
 // Mesures : pour chaque main, liste d'éléments { pos, len, dur, dot, ms|null, tieNext, tiePrev }
 function build() {
   const M = meter().len, evs = events();
-  const R = evs.filter(n => n.m >= st.split), Lh = evs.filter(n => n.m < st.split);
+  const R = evs.filter(isRight), Lh = evs.filter(n => !isRight(n));
   const end = Math.max(M, ...evs.map(n => n.e));
   const nMeas = Math.ceil(end / M);
   const hands = [R, Lh].map(ev => {
@@ -313,28 +314,42 @@ function noteTxt(m) {
 function noteHTML(m, up) { const t = noteTxt(m); return up ? t.replace(/^[^#b<]+/, x => x.toUpperCase()) : t;
 }
 const dia = m => { const s = spell(m, st.key); return s.L + 7 * s.oct; };
-function fingering(groups, right) { // doigtés proposés : la main se déplace le moins possible
-  let anchor = null; // degré sous le pouce (main droite) ou sous le 5 (main gauche) : la main couvre anchor..anchor+4
-  return groups.map(g => {
+// Positions de main : suites de groupes qui tiennent dans une sixte (la main ne bouge pas)
+function windows(groups) {
+  const out = []; let cur = null;
+  groups.forEach((g, i) => {
     const ds = g.ms.map(dia), lo = Math.min(...ds), hi = Math.max(...ds);
-    if (hi - lo > 4) { anchor = lo; const k = ds.length; return ds.map((d, i) => right ? [1, 2, 3, 5][i === k - 1 ? 3 : Math.min(2, i)] : [5, 3, 2, 1][i === k - 1 ? 3 : Math.min(2, i)]); }
-    if (anchor === null || lo < anchor) anchor = lo; // la note la plus grave sous le pouce (droite) ou le 5 (gauche)
-    else if (hi > anchor + 4) anchor = hi - 4;
-    return ds.map(d => { const r = Math.max(0, Math.min(4, d - anchor)); return right ? r + 1 : 5 - r; });
+    if (cur && Math.max(cur.hi, hi) - Math.min(cur.lo, lo) <= 5) { cur.lo = Math.min(cur.lo, lo); cur.hi = Math.max(cur.hi, hi); cur.idx.push(i); }
+    else { cur = { lo, hi, idx: [i] }; out.push(cur); }
   });
+  return out;
 }
-function arrows(groups) { // flèche quand la note n'est pas la plus proche de ce nom par rapport à la note précédente de la même main
+function fingering(groups, right) { // doigtés proposés : une position de main par fenêtre, doigts répartis sur l'écart
+  const f = [];
+  windows(groups).forEach(w => {
+    const span = w.hi - w.lo;
+    w.idx.forEach(i => {
+      const g = groups[i], ds = g.ms.map(dia), lo = Math.min(...ds), hi = Math.max(...ds);
+      if (hi - lo > 5) { const k = ds.length; f[i] = ds.map((d, j) => right ? [1, 2, 3, 5][j === k - 1 ? 3 : Math.min(2, j)] : [5, 3, 2, 1][j === k - 1 ? 3 : Math.min(2, j)]); return; }
+      f[i] = ds.map(d => { const o = d - w.lo, r = span <= 4 ? o : Math.round(o * 4 / span); return right ? r + 1 : 5 - r; });
+    });
+  });
+  return f;
+}
+function arrows(groups) { // flèche seulement quand la main change de position et que la note n'est pas la plus proche de ce nom
+  const a = groups.map(g => g.ms.map(() => ''));
   let prev = null;
-  return groups.map(g => {
-    const out = g.ms.map(m => {
-      if (prev === null) return '';
-      const ref = prev.reduce((a, b) => Math.abs(b - m) < Math.abs(a - m) ? b : a);
+  windows(groups).forEach(w => {
+    const g = groups[w.idx[0]];
+    if (prev) a[w.idx[0]] = g.ms.map(m => {
+      const ref = prev.reduce((x, y) => Math.abs(y - m) < Math.abs(x - m) ? y : x);
       const near = m - 12 * Math.round((m - ref) / 12);
-      if (m === near || Math.abs(m - ref) < (+st.arrowMin || 8)) return ''; // à portée de main : pas de flèche
+      if (m === near || Math.abs(m - ref) < (+st.arrowMin || 8)) return '';
       return m < near ? '←' : '→';
     });
-    prev = g.ms.concat([...g.up].map(x => x + 12)); return out;
+    const last = groups[w.idx[w.idx.length - 1]]; prev = last.ms.concat([...last.up].map(x => x + 12));
   });
+  return a;
 }
 // Octave jouée d'une main (pouce et 5) : les deux notes deviennent une seule, écrite en MAJUSCULES
 function mergeOct(groups) {
@@ -347,7 +362,7 @@ function mergeOct(groups) {
 }
 function renderHome() {
   const B = build(), M = B.M, evs = events(), peds = pedals();
-  const R = mergeOct(handLine(evs.filter(n => n.m >= st.split))), L = mergeOct(handLine(evs.filter(n => n.m < st.split)));
+  const R = mergeOct(handLine(evs.filter(isRight))), L = mergeOct(handLine(evs.filter(n => !isRight(n))));
   const fR = fingering(R, true), fL = fingering(L, false), aR = arrows(R), aL = arrows(L);
   st.fingers = st.fingers || {}; st.arrows = st.arrows || {};
   // retours à la ligne : automatiques tous les W, ou là où il a coupé à la main (st.breaks)
@@ -355,14 +370,29 @@ function renderHome() {
   const mb = (st.breaks || []).slice().sort((a, b) => a - b), starts = [0];
   for (let a = 0; ;) { const man = mb.find(x => x > a && x < a + W); const nx = man !== undefined ? man : a + W; if (nx >= endAll) break; starts.push(nx); a = nx; }
   let bandStart = 0;
-  const cell = (g, f, ar, h) => `<span class="grp${g.ms.length > 1 ? ' tog' : ''}" data-s="${g.s}" style="left:${(g.s - bandStart) / W * 92 + 2}%">` +
-    g.ms.map((m, i) => {
+  const cell = (g, f, ar, h, flow) => `<span class="grp${g.ms.length - (g.up.size && g.ms.length > g.up.size ? g.ms.length - g.up.size : 0) > 1 ? ' tog' : ''}" data-s="${g.s}"${flow ? '' : ` style="left:${(g.s - bandStart) / W * 92 + 2}%"`}>` +
+    g.ms.map((m, i) => [m, i]).sort((a, b) => g.up.size ? (g.up.has(b[0]) - g.up.has(a[0])) : 0).map(([m, i]) => {
+      if (g.up.size && !g.up.has(m)) return `<span class="nc plus"><span class="nm">+${noteTxt(m)}</span></span>`; // note ajoutée à l'octave
+
       const key = `${h}:${g.s}:${m}`, fv = key in st.fingers ? st.fingers[key] : g.up.has(m) ? 0 : f[i];
       const av = st.octMark === 'arrows' ? (key in st.arrows ? st.arrows[key] : ar[i]) : '';
       const fing = `<b class="fg" data-k="${key}" data-f="${fv}" title="Clique pour changer le doigté">${av ? `<i class="ar" data-k="${key}" data-a="${av}">${av}</i>` : ''}${fv || (g.up.has(m) ? '' : '·')}</b>`;
-      return `<span class="nc">${fing}<span class="nm" data-k="${key}" data-a="${av}" title="Clique pour ajouter ou enlever une flèche d'octave">${noteHTML(m, g.up.has(m))}</span></span>`;
+      const note = (st.notes || {})[key] ? `<em class="ann">${esc(st.notes[key])}</em>` : '';
+      return `<span class="nc">${h === 'R' ? note : ''}${fing}<span class="nm" data-k="${key}" data-a="${av}" title="Clique pour ajouter ou enlever une flèche d'octave">${noteHTML(m, g.up.has(m))}</span>${h === 'L' ? note : ''}</span>`;
     }).join('') + '</span>';
   let html = `<h2 class="htitle">${esc(st.title || '')}</h2>`;
+  if (st.homeLay !== 'time') { // comme écrit à la main : les groupes se suivent, la main gauche sous la droite
+    const cols = [...new Set(R.map(g => g.s).concat(L.map(g => g.s), peds.filter(p => p > 0)))].sort((a, b) => a - b);
+    const brk = new Set(st.breaks || []), beat = meter().beat;
+    html += '<div class="flow">' + cols.map(c => {
+      const ri = R.findIndex(g => g.s === c), li = L.findIndex(g => g.s === c);
+      return (brk.has(c) ? '<span class="nl"></span>' : '') + `<span class="col${c % beat === 0 ? ' bt' : ''}" data-s="${c}">` +
+        `<span class="rh">${ri >= 0 ? cell(R[ri], fR[ri], aR[ri], 'R', 1) : ''}</span>` +
+        `<span class="pd">${peds.includes(c) && c > 0 ? '<span class="up">↑</span>' : ''}</span>` +
+        `<span class="lh">${li >= 0 ? cell(L[li], fL[li], aL[li], 'L', 1) : ''}</span></span>`;
+    }).join('') + '</div>';
+    $('home').innerHTML = html; return;
+  }
   for (let b = 0; b < starts.length; b++) {
     const a = starts[b], z = starts[b + 1] !== undefined ? starts[b + 1] : endAll, inB = g => g.s >= a && g.s < z; bandStart = a;
     html += `<div class="band"><div class="rh">${R.map((g, i) => inB(g) ? cell(g, fR[i], aR[i], 'R') : '').join('')}</div>` +
@@ -372,12 +402,15 @@ function renderHome() {
   $('home').innerHTML = html;
 }
 $('home').addEventListener('click', e => {
-  if (cutMode) { const g = e.target.closest('.grp'); if (!g) return; const s0 = +g.dataset.s; st.breaks = st.breaks || [];
+  const tool = $('tool').value;
+  if (tool === 'cut') { const g = e.target.closest('.col') || e.target.closest('.grp'); if (!g) return; const s0 = +g.dataset.s; st.breaks = st.breaks || [];
     const i = st.breaks.indexOf(s0); if (i >= 0) st.breaks.splice(i, 1); else if (s0 > 0) st.breaks.push(s0); save(); renderHome(); return; }
-  const nm = e.target.closest('.nm, .ar');
-  if (nm && st.octMark === 'arrows') { const nx = { '': '←', '←': '→', '→': '' }[nm.dataset.a || '']; st.arrows[nm.dataset.k] = nx; save(); renderHome(); return; }
-  const b = e.target.closest('.fg'); if (!b) return;
-  st.fingers[b.dataset.k] = ((+b.dataset.f || 0) + 1) % 6; // 1→2→3→4→5→(aucun)→1
+  const el = e.target.closest('[data-k]'); if (!el) return;
+  const key = el.dataset.k, [h, s0, m] = key.split(':');
+  if (tool === 'finger') { const cur = key in st.fingers ? +st.fingers[key] : +(el.closest('.nc').querySelector('.fg').dataset.f) || 0; st.fingers[key] = (cur + 1) % 6; }
+  else if (tool === 'arrow') { const cur = el.closest('.nc').querySelector('.nm').dataset.a || ''; st.arrows[key] = { '': '←', '←': '→', '→': '' }[cur]; if (st.octMark !== 'arrows') { st.octMark = 'arrows'; $('octMark').value = 'arrows'; } }
+  else if (tool === 'note') { st.notes = st.notes || {}; const t = prompt('Texte à écrire sur cette note (vide pour l\'enlever) :', st.notes[key] || ''); if (t === null) return; if (t.trim()) st.notes[key] = t.trim(); else delete st.notes[key]; }
+  else if (tool === 'hand') { st.handOv = st.handOv || {}; st.handOv[`${s0}:${m}`] = h === 'R' ? 'L' : 'R'; }
   save(); renderHome();
 });
 
@@ -460,11 +493,10 @@ $('stop').addEventListener('click', () => { if (rec) stopRec(); else stopPlay();
 $('play').addEventListener('click', play);
 $('xml').addEventListener('click', () => download(toXML(), fname('.musicxml'), 'application/vnd.recordare.musicxml+xml'));
 $('mid').addEventListener('click', () => download(toMIDI(), fname('.mid'), 'audio/midi'));
-['view', 'octMark', 'homePer'].forEach(id => { $(id).value = st[id] || $(id).value; st[id] = $(id).value; $(id).addEventListener('change', () => { st[id] = $(id).value; save(); render(); }); });
-let cutMode = false;
-$('cut').addEventListener('click', () => { cutMode = !cutMode; $('cut').classList.toggle('on', cutMode); $('cut').textContent = cutMode ? 'Terminé (couper les lignes)' : 'Couper les lignes à la main'; $('home').classList.toggle('cutting', cutMode); });
+['view', 'octMark', 'homePer', 'homeLay'].forEach(id => { $(id).value = st[id] || $(id).value; st[id] = $(id).value; $(id).addEventListener('change', () => { st[id] = $(id).value; save(); render(); }); });
+$('tool').addEventListener('change', () => $('home').classList.toggle('cutting', $('tool').value === 'cut'));
 $('print').addEventListener('click', () => window.print());
-$('resetF').addEventListener('click', () => { st.fingers = {}; st.arrows = {}; st.breaks = []; save(); render(); });
+$('resetF').addEventListener('click', () => { if (!confirm('Enlever tous tes changements (doigtés, flèches, textes, mains, lignes) ?')) return; st.fingers = {}; st.arrows = {}; st.breaks = []; st.notes = {}; st.handOv = {}; save(); render(); });
 $('undo').addEventListener('click', () => { st.takes.pop(); save(); render(); });
 $('clear').addEventListener('click', () => { if (confirm('Effacer toute la partition ?')) { st.takes = []; save(); render(); } });
 window.__part = { st, pedals, renderHome, spell, build, render, toXML, toMIDI, events, setTakes: t => { st.takes = t; render(); } };

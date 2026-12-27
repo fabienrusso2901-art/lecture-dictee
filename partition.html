@@ -53,6 +53,12 @@ main{padding:0 12px 40px;margin-top:-56px}
 .ar{font-style:normal;margin-right:1px}.nm{cursor:pointer}
 .up{position:absolute;top:0;font:700 22px/1 Inter,sans-serif}
 #home{padding:4px 10px;color:#171a2b}
+.flow{display:flex;flex-wrap:wrap;row-gap:18px;font:20px/1.1 "Comic Sans MS","Segoe Print",cursive,sans-serif}
+.flow .col{display:inline-flex;flex-direction:column;margin-left:6px;border-bottom:0}.flow .col.bt{margin-left:22px}
+.flow .rh,.flow .lh{display:block;min-height:46px;color:#1f4fbf}.flow .lh{color:#b3122a}.flow .pd{display:block;height:22px;color:#b3122a;text-align:center}
+.flow .grp,.flow .up{position:static}.flow .nl{flex-basis:100%;height:0}
+.ann{display:block;font:italic 12px/1.1 Inter,sans-serif;white-space:nowrap}
+.plus{font-size:13px;align-self:flex-end;margin-right:2px}
 @media print{header,.bar,.status,.card,.noprint{display:none!important}main{margin:0;padding:0;max-width:none}.sheet{box-shadow:none;padding:0}.band{break-inside:avoid}}
 </style>
 </head>
@@ -86,11 +92,12 @@ main{padding:0 12px 40px;margin-top:-56px}
 <div><label for="view" style="color:var(--mute)">Affichage</label><select id="view" style="background:var(--card);color:var(--ink);border-color:var(--line)"><option value="score">Partition (portées)</option><option value="home">Feuille maison (sans portée)</option></select></div>
 <span id="homeOpts" class="bar" style="margin:0;align-items:end">
 <div><label for="octMark" style="color:var(--mute)">Octaves</label><select id="octMark" style="background:var(--card);color:var(--ink);border-color:var(--line)"><option value="arrows">Flèches : ← plus grave, → plus aiguë</option><option value="num">Petit chiffre (do4 = do du milieu)</option><option value="none">Pas indiquées</option></select></div>
-<div><label for="homePer" style="color:var(--mute)">Longueur d'une ligne</label><select id="homePer" style="background:var(--card);color:var(--ink);border-color:var(--line)"><option value="1">Courte (1 mesure)</option><option value="2" selected>Moyenne (2 mesures)</option><option value="3">Longue (3 mesures)</option><option value="4">Très longue (4 mesures)</option></select></div>
-<button type="button" id="cut">Couper les lignes à la main</button><button type="button" id="resetF">Tout remettre comme proposé</button><button type="button" id="print">Imprimer</button></span>
+<div><label for="homeLay" style="color:var(--mute)">Placement</label><select id="homeLay" style="background:var(--card);color:var(--ink);border-color:var(--line)"><option value="flow">À la suite, comme à la main</option><option value="time">Selon le temps (espacé)</option></select></div>
+<div><label for="homePer" style="color:var(--mute)">Longueur d'une ligne (selon le temps)</label><select id="homePer" style="background:var(--card);color:var(--ink);border-color:var(--line)"><option value="1">Courte (1 mesure)</option><option value="2" selected>Moyenne (2 mesures)</option><option value="3">Longue (3 mesures)</option><option value="4">Très longue (4 mesures)</option></select></div>
+<div><label for="tool" style="color:var(--mute)">Quand je clique sur une note</label><select id="tool" style="background:var(--card);color:var(--ink);border-color:var(--line)"><option value="finger">Changer le doigté (1 à 5, puis aucun)</option><option value="arrow">Mettre ou enlever une flèche ← →</option><option value="note">Écrire un texte (ex. « en croisant ! »)</option><option value="hand">La passer dans l'autre main</option><option value="cut">Commencer une nouvelle ligne ici</option></select></div><button type="button" id="resetF">Tout remettre comme proposé</button><button type="button" id="print">Imprimer</button></span>
 </div>
 <div class="sheet"><div id="score"></div><div id="home" hidden></div></div>
-<p class="small noprint" id="homeHelp">Feuille maison : clique sur un doigté pour le changer (1 à 5, puis aucun), et sur le nom d'une note pour ajouter ou enlever une flèche d'octave (← plus grave, → plus aiguë). Une note en MAJUSCULES = l'octave jouée d'une main, pouce et 5. « Couper les lignes à la main » : clique sur une note pour commencer une nouvelle ligne avant elle (reclique pour annuler).</p>
+<p class="small noprint" id="homeHelp">Feuille maison : choisis ce que fait un clic sur une note (doigté, flèche d'octave, texte, changer de main, nouvelle ligne). Bleu en haut = main droite, rouge en bas = main gauche, ↑ = reprise de pédale, note en MAJUSCULES = octave jouée d'une main (pouce et 5), « +sol# » = note ajoutée à cette octave.</p>
 <div class="status" id="status">Relie ton piano, choisis le tempo, la mesure et l'armure, puis enregistre.<span class="beat" id="beat"></span></div>
 <div class="bar">
 <button type="button" id="xml" disabled>Télécharger pour MuseScore (MusicXML)</button>
