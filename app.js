@@ -202,7 +202,7 @@ let store = { settings: null, hist: [], miss: {} };
 try { const s = JSON.parse(localStorage.getItem(LS)); if (s) store = Object.assign(store, s); } catch (e) {}
 const save = () => { try { localStorage.setItem(LS, JSON.stringify(store)); } catch (e) {} };
 
-const DEFAULTS = { input: 'voice', octave: false, v2: true, sig: 0, mixKeys: false, mode: 'notes', clef: 'treble', ledger: '1', len: '20', accid: false, rhythm: false, reveal: true, sound: true, keys: [0, 1, 2, -1] };
+const DEFAULTS = { chordLevel: '1', chordShape: 'block', input: 'voice', octave: false, v2: true, sig: 0, mixKeys: false, mode: 'notes', clef: 'treble', ledger: '1', len: '20', accid: false, rhythm: false, reveal: true, sound: true, keys: [0, 1, 2, -1] };
 const S = Object.assign({}, DEFAULTS, store.settings || {});
 if (!S.v2) { S.v2 = true; S.sig = 0; S.mixKeys = false; if (S.clef === 'both') S.clef = 'treble'; } // clé et armure fixes par défaut
 
@@ -211,7 +211,7 @@ const rnd = n => Math.floor(Math.random() * n);
 const pick = a => a[rnd(a.length)];
 
 let run; // série en cours
-let pending = { a: null, u: null }; // boutons
+let pending = { a: null, u: null, q: 'M' }; // boutons
 
 function newRun() {
   run = {
@@ -289,17 +289,20 @@ function makeSingle() {
   return { clef: run.clef, sig: run.sig, notes: [n] };
 }
 
-const isLine = () => run.cfg.mode !== 'notes';
+const isLine = () => run.cfg.mode === 'line' || run.cfg.mode === 'free';
+const isChords = () => run && run.cfg.mode === 'chords';
+const hasRhythm = () => isLine() && run.cfg.rhythm;
 const isFree = () => run && run.cfg.mode === 'free';
 function nextLineOrNote(first) {
-  run.line = isLine() ? makeLine() : makeSingle();
+  run.line = isChords() ? makeChord() : isLine() ? makeLine() : makeSingle();
   run.idx = 0; run.triesHere = 0;
   $('skip').hidden = isFree();
   if (isFree()) {
     run.free = { fin: '', part: '', btn: [], t0: performance.now(), shown: false };
     $('freeRes').innerHTML = ''; $('fdone').hidden = false; $('fnext').hidden = true;
     $('heard').textContent = '';
-  } else run.line.notes[0].state = 'cur';
+  } else run.line.notes[0].state = run.line.notes[0].chord ? 'todo' : 'cur';
+  chordHeld.clear(); chordBad = false;
   draw();
   $('hint').textContent = '';
   if (!first) setTag();
@@ -381,6 +384,97 @@ function nextFree() {
   say('Lis la ligne à ton rythme, puis « Terminé ».', '');
 }
 
+
+// ---------- Accords et arpèges (dans la tonalité de l'armure choisie) ----------
+const QUAL = { M: 'majeur', m: 'mineur', dim: 'diminué', '7': '7', M7: 'majeur 7', m7: 'mineur 7', m7b5: 'demi-diminué' };
+const TRIADS = ['M', 'm', 'm', 'M', 'M', 'm', 'dim'], SEVENTHS = ['M7', 'm7', 'm7', 'M7', '7', 'm7', 'm7b5'];
+const INV = ['position fondamentale', '1er renversement', '2e renversement', '3e renversement'];
+const DEG = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+function makeChord() {
+  const c = run.cfg, clef = chooseClef(), sig = chooseSig();
+  const tonic = 'CDEFGAB'.indexOf(VFKEY[sig][0]);
+  const lvl = +c.chordLevel || 1;
+  let deg, q;
+  for (;;) {
+    deg = rnd(7);
+    const sev = lvl >= 3 && Math.random() < .5;
+    q = sev ? SEVENTHS[deg] : TRIADS[deg];
+    if (q !== 'dim' || lvl >= 3) break; // l'accord diminué arrive avec les septièmes
+  }
+  const size = q.length > 1 && q !== 'dim' || q === '7' ? 4 : 3;
+  const rootL = (tonic + deg) % 7;
+  // fondamentale placée pour que l'accord tienne dans la portée
+  const base = BASE[clef];
+  let rootD = base - 2 + ((rootL - (base - 2) % 7) + 7) % 7;
+  let tones = Array.from({ length: size }, (_, i) => rootD + 2 * i);
+  const inv = lvl >= 2 ? rnd(size) : 0;
+  for (let i = 0; i < inv; i++) tones.push(tones.shift() + 7);
+  if (tones[tones.length - 1] - base > 11) tones = tones.map(d => d - 7);
+  const ts = tones.map(d => ({ d, p: d - base, alt: keyAlter(sig, d % 7), sign: null, clef, sig }));
+  const rootAlt = keyAlter(sig, rootL);
+  const name = `${NAMES[rootL]}${altWord(rootAlt)} ${QUAL[q]}`.replace(' 7', ' 7');
+  const chord = { rootL, rootAlt, q, inv, deg, name, full: `${name} (${DEG[deg]}, ${INV[inv]})`, size };
+  const shape = c.chordShape === 'mix' ? pick(['block', 'arp']) : c.chordShape || 'block';
+  if (shape === 'arp') {
+    const seq = ts.concat(inv === 0 ? [{ ...ts[0], d: ts[0].d + 7, p: ts[0].p + 7 }] : []);
+    return { clef, sig, chord, notes: seq.map(t => ({ ...t, dur: 'q', state: 'todo', m: 0, arp: true, chordRef: chord })) };
+  }
+  return { clef, sig, chord, notes: [{ chord, tones: ts, clef, sig, d: ts[0].d, alt: ts[0].alt, dur: 'w', state: 'todo', m: 0 }] };
+}
+const chordMidis = n => n.tones.map(noteMidi).sort((a, b) => a - b);
+const chordHeld = new Set(); let chordBad = false, chordT = null;
+function chordDone(n) {
+  if (run.triesHere === 0) run.first++;
+  run.done++; n.state = 'ok'; flash('ok');
+  say(`Oui : ${n.chord.full}`, 'ok');
+  if (run.cfg.sound && ac && run.cfg.input === 'voice') n.tones.forEach((t, i) => setTimeout(() => play(t), i * 120));
+  logJ(`accord ${n.chord.full} : JUSTE`);
+  hud();
+  if (run.total && run.done >= run.total) { finish(); return; }
+  setTimeout(() => { if (!run.over) nextLineOrNote(); }, 700);
+}
+function chordWrong(n, msg) {
+  run.triesHere++; run.errors++; flash('bad'); say(msg, 'bad');
+  logJ(`accord ${n.chord.full} : FAUX (${msg})`);
+  if (run.cfg.reveal && run.triesHere >= 2) $('hint').textContent = `C'est ${n.chord.full}.`;
+  hud();
+}
+// piano relié : on regarde les touches tenues ensemble (petite tolérance, elles n'arrivent jamais en même temps)
+function chordMidi(m, on) {
+  const n = current(); if (!n || !n.chord || n.state === 'ok') return;
+  if (on) chordHeld.add(m); else chordHeld.delete(m);
+  if (!chordHeld.size) { chordBad = false; return; }
+  clearTimeout(chordT);
+  chordT = setTimeout(() => {
+    const want = chordMidis(n), held = [...chordHeld].sort((a, b) => a - b);
+    if (held.length === want.length && held.every((x, i) => x === want[i])) { chordDone(n); return; }
+    if (held.length >= want.length && !chordBad) {
+      chordBad = true;
+      const pcs = a => [...new Set(a.map(x => x % 12))].sort().join();
+      chordWrong(n, pcs(held) === pcs(want) ? 'Bonnes notes, mais pas dans cette position : regarde l\'ordre des notes, de bas en haut.' : 'Ce n\'est pas cet accord. Relâche et réessaie.');
+    }
+  }, 180);
+}
+// nommer l'accord, à la voix ou aux boutons
+function chordNameParse(text) {
+  const t = strip(text.toLowerCase());
+  const q = /demi/.test(t) ? 'm7b5' : /dim/.test(t) ? 'dim' : null;
+  const seven = /\b(7|sept|septieme)\b/.test(t);
+  const minor = /\bmin(eur|eure)?\b|\bm\b/.test(t), major = /\bmaj(eur|eure)?\b/.test(t);
+  const rest = t.replace(/\b(demi|diminuee?|dim|7|sept|septieme|mineure?|majeure?|min|maj|m)\b/g, ' ');
+  const it = parse(rest)[0]; if (!it) return null;
+  return { l: it.l, a: it.a, q: q || (seven ? (minor ? 'm7' : major ? 'M7' : '7') : minor ? 'm' : 'M'), explicit: minor || major || seven || !!q };
+}
+function answerChord(c) {
+  const n = current(); if (!n || !n.chord || n.state === 'ok') return;
+  startClock();
+  const ch = n.chord;
+  const ok = c.l === ch.rootL && (c.a ?? 0) === ch.rootAlt && c.q === ch.q;
+  const said = `${NAMES[c.l]}${altWord(c.a ?? 0)} ${QUAL[c.q]}`;
+  if (ok) { chordDone(n); return; }
+  chordWrong(n, c.l === ch.rootL && (c.a ?? 0) === ch.rootAlt ? `Bonne fondamentale, mais pas ${QUAL[c.q]}. Écoute la tierce.` : `Non, pas ${said}. Cherche la fondamentale : empile les notes en tierces.`);
+}
+
 // ---------- Dessin ----------
 function setTag() {
   const l = run.line;
@@ -388,15 +482,17 @@ function setTag() {
   $('tag').textContent = (l.clef === 'treble' ? 'Clé de sol' : 'Clé de fa') + (run.cfg.mixKeys ? '' : ' · ' + k[1]);
 }
 
+const l0 = () => run.line.notes;
 function draw() {
   setTag();
   const VFl = window.Vex && Vex.Flow;
   const box = $('staff');
   box.innerHTML = '';
   if (!VFl) { box.textContent = 'Chargement de la partition…'; return; }
-  const l = run.line, line = isLine(), labels = isFree() && run.free && run.free.shown;
+  const l = run.line, line = isLine() || (isChords() && l0().length > 1), labels = isFree() && run.free && run.free.shown;
   const one = line && !l.notes.some(n => n.m === 1);
-  const W = line ? (one ? 400 : 620) : 230, H = labels ? 215 : 180;
+  if (isChords() && l.notes[0].state === 'ok' && l.notes[0].chord) $('tag').textContent += ' · ' + l.notes[0].chord.full;
+  const W = line ? (one ? 400 : 620) : 230, H = labels || isChords() ? 215 : 180;
   const r = new VFl.Renderer(box, VFl.Renderer.Backends.SVG);
   r.resize(W, H);
   const ctx = r.getContext();
@@ -408,8 +504,10 @@ function draw() {
   const tick = [];
   l.notes.forEach((n, i) => {
     if (i > 0 && n.m !== l.notes[i - 1].m) tick.push(new VFl.BarNote());
-    const sn = new VFl.StaveNote({ keys: [VF[n.d % 7] + '/' + Math.floor(n.d / 7)], duration: n.dur, clef: l.clef, auto_stem: true });
-    if (n.sign) sn.addModifier(new VFl.Accidental(n.sign), 0);
+    const ks = n.tones ? n.tones : [n];
+    const sn = new VFl.StaveNote({ keys: ks.map(t => VF[t.d % 7] + '/' + Math.floor(t.d / 7)), duration: n.dur, clef: l.clef, auto_stem: true });
+    ks.forEach((t, k) => { if (t.sign) sn.addModifier(new VFl.Accidental(t.sign), k); });
+    if (n.chord && n.state === 'ok') sn.addModifier(new VFl.Annotation(n.chord.name).setFont('Inter, sans-serif', 12).setVerticalJustification(VFl.Annotation.VerticalJustify.BOTTOM), 0);
     if (labels && n.label) {
       const an = new VFl.Annotation(n.label).setFont('Inter, sans-serif', 12).setVerticalJustification(VFl.Annotation.VerticalJustify.BOTTOM);
       an.setStyle && an.setStyle({ fillStyle: col[n.state] || col.todo });
@@ -456,7 +554,7 @@ function play(n) {
 }
 
 // ---------- Réponses ----------
-function expected(n) { return { l: n.d % 7, a: n.alt, u: isLine() && run.cfg.rhythm && run.cfg.input === 'voice' ? n.dur : null }; }
+function expected(n) { return { l: n.d % 7, a: n.alt, u: hasRhythm() && run.cfg.input === 'voice' && !n.arp ? n.dur : null }; }
 function judge(item, n) {
   if (item.midi != null) { const ok = item.midi === noteMidi(n); return { letterOk: ok || (item.midi - noteMidi(n)) % 12 === 0, accOk: true, durOk: true, ok, missingDur: false, octaveOnly: !ok && (item.midi - noteMidi(n)) % 12 === 0 }; }
   const e = expected(n);
@@ -465,7 +563,7 @@ function judge(item, n) {
   const durOk = e.u === null || item.u === e.u;
   return { letterOk, accOk, durOk, ok: letterOk && accOk && durOk, missingDur: e.u !== null && item.u === null };
 }
-const fullName = n => noteName(n) + (isLine() && run.cfg.rhythm ? ' ' + DURNAME[n.dur] : '');
+const fullName = n => n.chord ? n.chord.name : noteName(n) + (hasRhythm() && !n.arp ? ' ' + DURNAME[n.dur] : '');
 
 function startClock() { if (!run.t0) run.t0 = performance.now(); }
 
@@ -481,6 +579,7 @@ function answer(item) {
   if (!run || run.over) return 'ignored';
   if (isFree()) { if (!run.free.shown) { startClock(); run.free.btn.push(item); showFreeHeard(); if (run.free.btn.length >= run.line.notes.length) finishLine(); } return 'ok'; }
   const n = current(); if (!n) return 'ignored';
+  if (n.chord) { if (item.midi == null) answerChord({ l: item.l, a: item.a, q: item.q || 'M' }); return 'ok'; }
   startClock();
   const j = judge(item, n);
   logJ(`compris ${NAMES[item.l]}${item.a === 1 ? '♯' : item.a === -1 ? '♭' : item.a === 0 ? '♮' : ''}${item.u ? ' ' + DURNAME[item.u] : ''}, attendu ${fullName(n)} : ${j.ok ? 'JUSTE' : j.letterOk && j.accOk && j.missingDur ? 'figure manquante' : 'FAUX'}`);
@@ -521,7 +620,8 @@ function advance() {
   if (run.total && run.done >= run.total) { finish(); return; }
   if (run.idx + 1 < l.notes.length) {
     run.idx++; run.triesHere = 0; l.notes[run.idx].state = 'cur'; $('hint').textContent = ''; draw();
-  } else nextLineOrNote();
+  } else if (l.chord && l.notes[0].arp) { say(`Oui : ${l.chord.full}`, 'ok'); logJ(`arpège ${l.chord.full} : JUSTE`); setTimeout(() => { if (!run.over) nextLineOrNote(); }, 700); }
+  else nextLineOrNote();
   hud();
 }
 
@@ -600,6 +700,12 @@ function noteUnheard(t) {
 function handleText(text, final, slow) {
   clearTimeout(timer);
   if (isFree()) { freeText(text, final); return; }
+  if (isChords() && current() && current().chord) {
+    if (text.trim()) { lastRaw = text; $('heard').textContent = `Entendu : « ${text.trim()} »`; }
+    const c = chordNameParse(text); if (!c) return;
+    if (final || c.explicit) { timer = setTimeout(() => answerChord(c), final ? 0 : 500); } else timer = setTimeout(() => answerChord(c), 900);
+    return;
+  }
   if (final) {
     const now = Date.now();
     if (text.trim() === lastFinal && now - lastFinalT < 1500 && phraseUsed === 0 && skipInWord === 0) return; // doublon de Safari
@@ -668,6 +774,7 @@ let useLang = true;
 let midiAcc = null;
 function midiNoteOn(m) {
   if (!run || run.over) return;
+  if (isChords() && current() && current().chord) { chordMidi(m, true); $('heard').textContent = 'Touches : ' + [...chordHeld].sort((a, b) => a - b).map(x => { const [l, a] = pcName(x % 12, run.line.sig); return NAMES[l] + altWord(a); }).join(', '); return; }
   const n = current() || (run.line && run.line.notes[0]); if (!n) return;
   const [l, a] = pcName(((m % 12) + 12) % 12, n.sig);
   $('heard').textContent = `Touche jouée : ${NAMES[l]}${altWord(a)} ${Math.floor(m / 12) - 2}`;
@@ -688,6 +795,7 @@ function midiClick() {
       inp.onmidimessage = e => {
         const [st, note, vel] = e.data;
         if ((st & 0xf0) === 0x90 && vel > 0) midiNoteOn(note);
+        else if ((st & 0xf0) === 0x80 || ((st & 0xf0) === 0x90 && vel === 0)) { if (isChords()) chordMidi(note, false); }
       };
     });
     hook();
@@ -870,16 +978,20 @@ function renderPad() {
   $('durs').hidden = !rh;
   $('durs').innerHTML = DURS.map(([v, t]) => `<button type="button" data-u="${v}" class="${pending.u === v ? 'arm' : ''}">${t}</button>`).join('');
   $('noteBtns').innerHTML = NAMES.map((t, i) => `<button type="button" data-l="${i}">${t}</button>`).join('');
-  $('padTitle').textContent = rh ? 'Sans micro : altération si besoin, figure, puis la note' : 'Sans micro : touche l\'altération si besoin, puis la note';
+  const ch = S.mode === 'chords';
+  $('quals').hidden = !ch;
+  if (ch) $('quals').innerHTML = (+S.chordLevel >= 3 ? ['M', 'm', 'dim', '7', 'M7', 'm7', 'm7b5'] : ['M', 'm']).map(q => `<button type="button" data-q="${q}" class="${pending.q === q ? 'arm' : ''}">${QUAL[q]}</button>`).join('');
+  $('padTitle').textContent = S.mode === 'chords' ? 'Sans micro : choisis le type d\'accord, puis touche sa fondamentale' : rh ? 'Sans micro : altération si besoin, figure, puis la note' : 'Sans micro : touche l\'altération si besoin, puis la note';
 }
 $('pad').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   unlockAudio();
   if (b.dataset.a !== undefined) { const v = +b.dataset.a; pending.a = pending.a === v ? null : v; renderPad(); return; }
   if (b.dataset.u !== undefined) { pending.u = pending.u === b.dataset.u ? null : b.dataset.u; renderPad(); return; }
+  if (b.dataset.q !== undefined) { pending.q = b.dataset.q; renderPad(); return; }
   if (b.dataset.l !== undefined) {
-    const r = answer({ l: +b.dataset.l, a: pending.a, u: pending.u });
-    if (r !== 'partial') { pending = { a: null, u: null }; }
+    const r = answer({ l: +b.dataset.l, a: pending.a, u: pending.u, q: pending.q });
+    if (r !== 'partial') { pending = { a: null, u: null, q: pending.q }; }
     renderPad();
   }
 });
@@ -902,7 +1014,8 @@ document.querySelector('.presets').addEventListener('click', e => {
 });
 
 function persist() { store.settings = S; save(); }
-['input', 'mode', 'clef', 'ledger', 'len'].forEach(id => { $(id).value = S[id]; $(id).addEventListener('change', () => { S[id] = $(id).value; if (id === 'input') { stopPiano(); if (dict && dict.active()) dict.stop().catch(() => {}); $('mic').hidden = false; $('micTxt').textContent = S.input === 'piano' ? 'Écouter le piano' : S.input === 'midi' ? 'Relier le piano' : 'Parler'; } persist(); renderPad(); newRun(); }); });
+['chordLevel', 'chordShape', 'input', 'mode', 'clef', 'ledger', 'len'].forEach(id => { $(id).value = S[id]; $(id).addEventListener('change', () => { S[id] = $(id).value; if (id === 'input') { stopPiano(); if (dict && dict.active()) dict.stop().catch(() => {}); $('mic').hidden = false; $('micTxt').textContent = S.input === 'piano' ? 'Écouter le piano' : S.input === 'midi' ? 'Relier le piano' : 'Parler'; } persist(); renderPad(); $('chordOpts').hidden = S.mode !== 'chords'; newRun(); }); });
+$('chordOpts').hidden = S.mode !== 'chords';
 $('sig').innerHTML = KEYS.map(([s, t]) => `<option value="${s}">${t}${s ? ' (' + Math.abs(s) + (s > 0 ? '♯' : '♭') + ')' : ''}</option>`).join('');
 $('sig').value = S.sig;
 $('sig').addEventListener('change', () => { S.sig = +$('sig').value; persist(); newRun(); });
@@ -951,5 +1064,5 @@ newRun();
 if (!window.Vex) addEventListener('load', () => run && draw());
 
 // pour les tests
-window.__lecture = { midiNoteOn, nextFree, finishLine, parse, keyAlter, judge: (it, n) => judge(it, n), get run() { return run; }, answer, handleText, noteName };
+window.__lecture = { chordMidi, chordNameParse, midiNoteOn, nextFree, finishLine, parse, keyAlter, judge: (it, n) => judge(it, n), get run() { return run; }, answer, handleText, noteName };
 }

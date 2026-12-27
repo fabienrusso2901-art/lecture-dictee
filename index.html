@@ -55,6 +55,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 .notes button{font-weight:700;font-size:20px;min-height:58px;padding:8px 2px;background:var(--chip)}
 .alts,.durs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
 .alts button,.durs button{flex:1 1 0;font-size:17px}
+#quals button{flex:1 1 28%;font-size:15px}
 button.arm{background:var(--band);color:#fff}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
 .row>*{flex:1 1 260px}
@@ -96,7 +97,9 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 <div class="quick"><div><label for="input">Je réponds</label>
 <select id="input"><option value="voice">En disant la note</option><option value="piano">En jouant la note au piano (micro)</option><option value="midi">Avec mon piano relié en USB (le plus précis)</option></select></div>
 <div><label for="mode">Exercice</label>
-<select id="mode"><option value="notes">Note par note</option><option value="line">Ligne de partition</option><option value="free">Lecture libre : toute la ligne, correction à la fin</option></select></div></div>
+<select id="mode"><option value="notes">Note par note</option><option value="line">Ligne de partition</option><option value="free">Lecture libre : toute la ligne, correction à la fin</option><option value="chords">Accords et arpèges</option></select></div>
+<div id="chordOpts" class="quick" style="grid-column:1/-1;margin:0" hidden><div><label for="chordLevel">Accords</label><select id="chordLevel"><option value="1">Majeurs et mineurs, position fondamentale</option><option value="2">+ renversements</option><option value="3">+ septièmes et accord diminué</option></select></div>
+<div><label for="chordShape">Présentation</label><select id="chordShape"><option value="block">Accord plaqué</option><option value="arp">Arpège</option><option value="mix">Les deux, mélangés</option></select></div></div></div>
 </div></header>
 <main>
 <div class="sheet" id="sheet"><span class="tag" id="tag"></span><div id="staff" role="img" aria-label="Portée"></div></div>
@@ -105,6 +108,7 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 <h2 id="padTitle">Sans micro : touche l'altération si besoin, puis la note</h2>
 <div class="alts" id="alts"></div>
 <div class="durs" id="durs" hidden></div>
+<div class="alts" id="quals" hidden></div>
 <div class="notes" id="noteBtns"></div>
 </div>
 <div class="dict">
