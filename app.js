@@ -202,8 +202,10 @@ let store = { settings: null, hist: [], miss: {} };
 try { const s = JSON.parse(localStorage.getItem(LS)); if (s) store = Object.assign(store, s); } catch (e) {}
 const save = () => { try { localStorage.setItem(LS, JSON.stringify(store)); } catch (e) {} };
 
-const DEFAULTS = { chordLevel: '1', chordShape: 'block', input: 'voice', octave: false, v2: true, sig: 0, mixKeys: false, mode: 'notes', clef: 'treble', ledger: '1', len: '20', accid: false, rhythm: false, reveal: true, sound: true, keys: [0, 1, 2, -1] };
+const DEFAULTS = { chordLevel: '1', chordShape: 'block', input: 'voice', octave: false, v2: true, sig: 0, mixKeys: false, mode: 'notes', clef: 'treble', ledger: '1', len: '48', accid: false, rhythm: false, reveal: true, sound: true, keys: [0, 1, 2, -1] };
 const S = Object.assign({}, DEFAULTS, store.settings || {});
+if (!['48', '60'].includes(String(S.len))) S.len = '48'; // séries de 48 ou 60 notes, jamais sans fin (27/12)
+if (!['48', '60'].includes(String(S.tourLen))) S.tourLen = '48';
 if (!S.v2) { S.v2 = true; S.sig = 0; S.mixKeys = false; if (S.clef === 'both') S.clef = 'treble'; } // clé et armure fixes par défaut
 
 const $ = id => document.getElementById(id);
@@ -219,7 +221,7 @@ function newRun(over) {
   if (!over) { tour = null; }
   const cfg = Object.assign(JSON.parse(JSON.stringify(S)), over || {});
   run = {
-    cfg, total: +cfg.len, done: 0, first: 0, errors: 0,
+    cfg, total: cfg.mode === 'chords' ? Math.round(+cfg.len / 3) : +cfg.len, done: 0, first: 0, errors: 0,
     t0: 0, t1: 0, line: null, idx: 0, triesHere: 0, block: 0, sig: 0, clef: 'treble', last: null, over: false, lastDeg: null
   };
   $('result').classList.remove('show');
@@ -1134,11 +1136,11 @@ const tourLvl = () => Math.min(8, Math.max(1, +store.tourLvl || 1));
 function levelCfg(n) { return { sig: LEVELS[n - 1][0], mixKeys: false, accid: false, chordLevel: n <= 3 ? '1' : n <= 6 ? '2' : '3', ledger: n <= 4 ? '1' : '2' }; }
 function levelTxt(n) { const [sg, name] = LEVELS[n - 1]; return `Niveau ${n} · ${name} · ${sg === 0 ? 'aucune altération' : sigText(sg)}`; }
 function stepCfg(k) {
-  const len = +(S.tourLen || 10), notesMode = S.mode === 'chords' ? 'line' : S.mode;
+  const len = +(S.tourLen || 48), notesMode = S.mode === 'chords' ? 'line' : S.mode;
   const clef = /Fa|^fa/.test(k) ? 'bass' : 'treble';
   const lv = tour && tour.kind === 'tour' ? levelCfg(tour.lvl) : {};
   if (k === 'sol' || k === 'fa') return Object.assign(lv, { mode: notesMode, clef, len: String(len) });
-  return Object.assign(lv, { mode: 'chords', clef, chordShape: k.startsWith('arp') ? 'arp' : 'block', len: String(k.startsWith('arp') ? Math.max(3, Math.round(len / 3)) : Math.max(4, Math.round(len / 2))) });
+  return Object.assign(lv, { mode: 'chords', clef, chordShape: k.startsWith('arp') ? 'arp' : 'block', len: String(len) }); // 48 notes = 16 accords
 }
 function startStep() { const k = tour.steps[tour.i]; newRun(stepCfg(k)); say(`${tour.kind === 'random' ? 'Série aléatoire' : `Série ${tour.i + 1} sur ${tour.steps.length}`} : ${STEP_NAMES[k]}.`, ''); window.scrollTo({ top: 0, behavior: 'smooth' }); }
 function startRandom() { tour = { kind: 'random', steps: [pick(Object.keys(STEP_NAMES))], i: 0, res: [] }; startStep(); }
@@ -1186,7 +1188,7 @@ function setLvl(n) { n = Math.min(8, Math.max(1, n)); if (n !== tourLvl()) store
 $('tourLvl').innerHTML = LEVELS.map(([sg, name], i) => `<option value="${i + 1}">${i + 1}. ${name}</option>`).join('');
 $('tourLvl').addEventListener('change', () => setLvl(+$('tourLvl').value));
 setLvl(tourLvl());
-['tourOrder', 'tourLen'].forEach(id => { $(id).value = S[id] || (id === 'tourOrder' ? 'his' : '10'); $(id).addEventListener('change', () => { S[id] = $(id).value; persist(); }); });
+['tourOrder', 'tourLen'].forEach(id => { $(id).value = S[id] || (id === 'tourOrder' ? 'his' : '48'); $(id).addEventListener('change', () => { S[id] = $(id).value; persist(); }); });
 $('rcopy2').addEventListener('click', () => { $('rcopy').click(); $('rcopy2').textContent = 'Copié !'; setTimeout(() => $('rcopy2').textContent = 'Copier mes résultats', 2500); });
 $('clearMiss').addEventListener('click', () => { store.miss = {}; save(); renderSide(); });
 document.addEventListener('keydown', e => {

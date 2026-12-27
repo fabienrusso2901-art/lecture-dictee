@@ -105,7 +105,7 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 <div class="tourBar"><button type="button" class="primary" id="btnRandom">🎲 Série aléatoire</button><button type="button" class="primary" id="btnTour">Parcours d'exercices</button>
 <details class="tourSet"><summary>Réglages du parcours : niveau, ordre, longueur</summary><div class="tourBar" style="margin-top:6px"><label>Niveau du parcours <select id="tourLvl"></select></label>
 <label>Ordre <select id="tourOrder"><option value="his">2 sol, 2 fa, accords sol, accords fa, arpèges sol, arpèges fa</option><option value="alt">Alterné : sol, fa, sol, fa, puis accords et arpèges</option><option value="clef">Clé par clé : tout en sol, puis tout en fa</option><option value="shuffle">Au hasard</option></select></label>
-<label>Longueur <select id="tourLen"><option value="6">Courte (6 notes)</option><option value="10">Moyenne (10 notes)</option><option value="16">Longue (16 notes)</option></select></label></div>
+<label>Longueur <select id="tourLen"><option value="48">48 notes par série (16 accords)</option><option value="60">60 notes par série (20 accords)</option></select></label></div>
 <p class="small" id="lvlInfo" style="margin:6px 0 0;color:#c9c6e8"></p></details></div>
 </div></header>
 <main>
@@ -159,7 +159,7 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 <div><label for="ledger">Lignes supplémentaires</label>
 <select id="ledger"><option value="0">Aucune</option><option value="1">Jusqu'à 1</option><option value="2">Jusqu'à 2</option><option value="3">Jusqu'à 3</option></select></div>
 <div><label for="len">Longueur de la série</label>
-<select id="len"><option value="10">10 notes</option><option value="20">20 notes</option><option value="40">40 notes</option><option value="0">Sans fin</option></select></div>
+<select id="len"><option value="48">48 notes (16 accords)</option><option value="60">60 notes (20 accords)</option></select></div>
 </div>
 <label class="check"><input type="checkbox" id="octave"> Mode piano : exiger la bonne octave</label>
 <label class="check"><input type="checkbox" id="accid"> Altérations accidentelles (♯ ♭ ♮ devant les notes)</label>
@@ -191,9 +191,9 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 <div class="row" style="margin-top:4px"><button type="button" class="primary" id="jcopy">Copier le journal</button><button type="button" id="jclear">Vider</button></div>
 <pre id="jlist" tabindex="0" style="white-space:pre-wrap;font-size:13px;max-height:260px;overflow:auto;margin-top:10px"></pre></details>
 <p class="small" id="micNote" style="margin-top:14px">La voix marche dans Chrome ou Edge, sur ordinateur ou sur Android. Ailleurs, utilise les boutons.</p>
-<p class="small" style="text-align:center;margin-top:24px;opacity:.7">Version du 27/12/2026 · 11h00. Si un bouton manque, recharge la page (Ctrl+F5 sur PC).</p>
+<p class="small" style="text-align:center;margin-top:24px;opacity:.7">Version du 27/12/2026 · 11h10. Si un bouton manque, recharge la page (Ctrl+F5 sur PC).</p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/vexflow@4.2.3/build/cjs/vexflow-bravura.js"></script>
-<script src="app.js?v=202612271057"></script>
+<script src="app.js?v=202612271104"></script>
 </body>
 </html>

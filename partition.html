@@ -73,7 +73,7 @@ main{padding:0 12px 40px;margin-top:-56px}
 <div><label for="tempo">Tempo (noire =)</label><input type="number" id="tempo" min="30" max="200" value="72"></div>
 <div><label for="meter">Mesure</label><select id="meter"><option value="4/4">4/4</option><option value="3/4">3/4</option><option value="2/4">2/4</option><option value="6/8">6/8</option></select></div>
 <div><label for="key">Armure</label><select id="key"></select></div>
-<div><label for="quant">Plus petite valeur</label><select id="quant"><option value="2">Croche</option><option value="1">Double croche</option></select></div>
+<div><label for="quant">Plus petite valeur</label><select id="quant"><option value="6">Croche</option><option value="3">Double croche</option><option value="t">Triolets de croches</option><option value="m">Double croche et triolets (automatique)</option></select></div>
 <div><label for="split">Main gauche sous</label><select id="split"></select></div>
 <div><label for="title">Titre</label><input type="text" id="title" value="Mon morceau"></div>
 </div>
@@ -118,16 +118,16 @@ main{padding:0 12px 40px;margin-top:-56px}
 </div>
 <div class="card"><h2>Comment ça marche</h2>
 <ul>
-<li>Le métronome bat pendant que tu joues. Chaque note est placée sur la case de temps la plus proche (croche ou double croche, selon ton choix). Garde le tempo du clic, sinon les durées seront fausses.</li>
+<li>Le métronome bat pendant que tu joues. Chaque note est placée sur la case de temps la plus proche (croche, double croche ou triolet, selon ton choix). Avec « Double croche et triolets », chaque temps choisit tout seul : la Clair de lune sort en triolets, une mélodie en doubles croches reste en doubles croches. Garde le tempo du clic, sinon les durées seront fausses.</li>
 <li>Les notes sous le point de partage vont en clé de fa, les autres en clé de sol. Si tes mains se croisent, change le point de partage : la partition se réécrit tout de suite.</li>
 <li>La pédale n'est pas notée : c'est le moment où tu lâches la touche qui compte.</li>
 <li>Pour corriger ou ajouter des nuances, télécharge le fichier MusicXML et ouvre-le dans MuseScore (gratuit).</li>
 </ul>
 <p class="small">Ce qui reste approximatif : les rythmes rapides ou très libres (rubato), les notes jouées un peu avant le temps, et la séparation des mains autour du point de partage. Plus tu joues régulièrement au clic, plus la partition est juste.</p>
 </div>
-<p class="small noprint" style="text-align:center;margin-top:24px;opacity:.7">Version du 27/12/2026 · 11h00</p>
+<p class="small noprint" style="text-align:center;margin-top:24px;opacity:.7">Version du 27/12/2026 · 11h10</p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/vexflow@4.2.3/build/cjs/vexflow-bravura.js"></script>
-<script src="partition.js?v=202612271057"></script>
+<script src="partition.js?v=202612271104"></script>
 </body>
 </html>

@@ -25,10 +25,22 @@ function spell(midi, sig) {
 
 // ---------- Réglages ----------
 const LS = 'partition-v1';
-let st = { tempo: 72, meter: '4/4', key: 0, quant: '2', split: 60, title: 'Mon morceau', click: true, countin: true, takes: [] };
+let st = { tempo: 72, meter: '4/4', key: 0, quant: '6', split: 60, title: 'Mon morceau', click: true, countin: true, takes: [] };
 try { Object.assign(st, JSON.parse(localStorage.getItem(LS)) || {}); } catch (e) {}
+// Unité de temps : 1/12 de noire (double croche = 3, croche de triolet = 4). Les prises d'avant comptaient en doubles croches.
+function migrate(p) {
+  if (!p || p.unit === 12) return p;
+  const x3 = v => +(v * 3).toFixed(3);
+  (p.takes || []).forEach(t => t.forEach(n => { if (n.m !== undefined) { n.on = x3(n.on); n.off = x3(n.off); } else n.t = x3(n.t); }));
+  if (p.breaks) p.breaks = p.breaks.map(b => b * 3);
+  ['fingers', 'arrows', 'notes'].forEach(k => { if (p[k]) p[k] = Object.fromEntries(Object.entries(p[k]).map(([key, v]) => { const a = key.split(':'); a[1] = +a[1] * 3; return [a.join(':'), v]; })); });
+  if (p.handOv) p.handOv = Object.fromEntries(Object.entries(p.handOv).map(([key, v]) => { const a = key.split(':'); a[0] = +a[0] * 3; return [a.join(':'), v]; }));
+  p.quant = { 2: '6', 1: '3' }[p.quant] || p.quant || '6';
+  p.unit = 12; return p;
+}
+migrate(st); Object.values(st.pieces || {}).forEach(migrate);
 // Morceaux enregistrés sur l'appareil : chaque morceau garde ses notes, ses réglages et ses corrections
-const PIECE = ['title', 'tempo', 'meter', 'key', 'quant', 'split', 'takes', 'fingers', 'arrows', 'notes', 'handOv', 'breaks', 'octMark', 'homeLay', 'homePer'];
+const PIECE = ['unit', 'title', 'tempo', 'meter', 'key', 'quant', 'split', 'takes', 'fingers', 'arrows', 'notes', 'handOv', 'breaks', 'octMark', 'homeLay', 'homePer'];
 const snap = () => Object.fromEntries(PIECE.filter(k => st[k] !== undefined).map(k => [k, st[k]]));
 st.pieces = st.pieces || {};
 if (!st.cur) st.cur = 'p' + Date.now();
@@ -44,8 +56,8 @@ $('split').innerHTML = Array.from({ length: 25 }, (_, i) => 48 + i).map(m => { c
   $(id).addEventListener('change', () => { st[id] = id === 'key' || id === 'split' || id === 'tempo' ? +$(id).value : $(id).value; save(); render(); });
 });
 ['click', 'countin'].forEach(id => { $(id).checked = st[id]; $(id).addEventListener('change', () => { st[id] = $(id).checked; save(); }); });
-const meter = () => { const [n, d] = st.meter.split('/').map(Number); return { n, d, len: n * 16 / d, beat: d === 8 ? 6 : 4 }; };
-const u16 = () => 60 / st.tempo / 4; // durée d'une double croche en secondes
+const meter = () => { const [n, d] = st.meter.split('/').map(Number); return { n, d, len: n * 48 / d, beat: d === 8 ? 18 : 12 }; };
+const u16 = () => 60 / st.tempo / 12; // durée d'une unité (1/12 de noire) en secondes
 
 // ---------- Audio ----------
 let ac = null;
@@ -156,13 +168,36 @@ function buttons() {
 function say(t, cls) { const s = $('status'); s.firstChild.nodeValue = t; s.className = 'status ' + (cls || ''); }
 
 // ---------- Quantification ----------
-const quant = x => { const g = +st.quant; return Math.max(0, Math.round(x / g) * g); };
-function events() { // notes quantifiées : { m, s, e } en doubles croches
-  const g = +st.quant, out = [];
+// Grille par temps : croche (6), double croche (3), triolet (4) ; en « mixte », chaque temps choisit la grille qui colle le mieux
+let TRI = new Set();
+function analyse() {
+  TRI = new Set();
+  if (meter().d === 8 || (st.quant !== 't' && st.quant !== 'm')) return;
+  const by = {}, score = {};
+  st.takes.concat(rec ? [rec.notes] : []).forEach(t => t.forEach(n => { if (n.m !== undefined && n.on > -2) { const b = Math.floor((n.on + 1) / 12); (by[b] = by[b] || []).push(n.on - b * 12); } }));
+  Object.entries(by).forEach(([b, xs]) => {
+    if (st.quant === 't') { TRI.add(+b); return; }
+    const err = g => xs.reduce((a, x) => a + Math.abs(x - Math.round(x / g) * g), 0);
+    const nearT = xs.some(x => Math.abs(x - 4) < 1.3 || Math.abs(x - 8) < 1.3);
+    score[b] = err(3) - err(4);
+    if (nearT && score[b] > 0) TRI.add(+b);
+  });
+  // si le morceau est surtout en triolets, un temps hésitant le reste aussi
+  const nb = Object.keys(score).length;
+  if (TRI.size > nb / 2) Object.keys(score).forEach(b => { if (score[b] > -1.5 && by[b].some(x => Math.abs(x - 4) < 0.9 || Math.abs(x - 8) < 0.6)) TRI.add(+b); });
+  // un temps hésitant entouré de temps en triolets est en triolets aussi (la main garde son élan)
+  Object.keys(score).forEach(b => { b = +b; if (!TRI.has(b) && TRI.has(b - 1) && TRI.has(b + 1) && score[b] > -1.5) TRI.add(b); });
+  if (st.quant === 't') for (let b = 0; b < 4000; b++) TRI.add(b);
+}
+const gridAt = x => TRI.has(Math.floor((x + 1) / 12)) ? 4 : st.quant === 't' || st.quant === 'm' ? 3 : +st.quant;
+const quant = x => { const g = gridAt(x); return Math.max(0, Math.round(x / g) * g); };
+function events() { // notes quantifiées : { m, s, e } en unités (1/12 de noire)
+  analyse();
+  const out = [];
   st.takes.concat(rec ? [rec.notes] : []).forEach(t => t.forEach(n => {
     if (n.m === undefined) return;
     const s = quant(n.on); let e = quant(n.off);
-    if (e <= s) e = s + g;
+    if (e <= s) e = s + gridAt(n.on);
     out.push({ m: n.m, s, e, v: n.v });
   }));
   return out.sort((a, b) => a.s - b.s || a.m - b.m);
@@ -175,7 +210,7 @@ function pedals() { // reprises de pédale (on relève et on remet) : positions 
 }
 // Une main = une suite de groupes (accords) et de silences, sans chevauchement
 function handLine(evs) {
-  const g = +st.quant, groups = [];
+  const g = st.quant === '6' ? 6 : 4, groups = [];
   evs.forEach(n => { const last = groups[groups.length - 1]; if (last && last.s === n.s) { last.ms.push(n.m); last.e = Math.max(last.e, n.e); } else groups.push({ s: n.s, e: n.e, ms: [n.m] }); });
   groups.forEach((gr, i) => {
     const nx = groups[i + 1];
@@ -187,14 +222,21 @@ function handLine(evs) {
   });
   return groups;
 }
-const VALS = [[16, 'w', 0], [12, 'h', 1], [8, 'h', 0], [6, 'q', 1], [4, 'q', 0], [3, '8', 1], [2, '8', 0], [1, '16', 0]];
-const ALIGN = { 16: 4, 12: 4, 8: 4, 6: 4, 4: 4, 3: 2, 2: 2, 1: 1 };
-function decomp(pos, len, mlen) { // découpe une durée en figures lisibles, alignées sur les temps
+const VALS = [[48, 'w', 0], [36, 'h', 1], [24, 'h', 0], [18, 'q', 1], [12, 'q', 0], [9, '8', 1], [6, '8', 0], [3, '16', 0]];
+const ALIGN = { 48: 12, 36: 12, 24: 12, 18: 12, 12: 12, 9: 6, 6: 6, 3: 3 };
+const isTri = b => TRI.has(b);
+function decomp(pos, len, mlen) { // découpe une durée en figures lisibles, alignées sur les temps (triolets dans les temps en triolets)
   const out = [];
   while (len > 0) {
-    const rel = pos % mlen;
-    let v = VALS.find(([d]) => d <= len && (rel % ALIGN[d] === 0 || d === 1) && !(d === 16 && mlen !== 16)) || VALS[VALS.length - 1];
-    if (meter().d === 8 && v[0] === 4 && rel % 6 !== 0 && len >= 2) v = VALS[6]; // en 6/8, pas de noire à cheval sur le temps
+    const rel = pos % mlen, b = Math.floor(pos / 12);
+    if (isTri(b) && (pos % 12 || len < 12)) {
+      const piece = Math.min(len, (b + 1) * 12 - pos);
+      if (piece % 4 === 0) { for (let k = piece; k > 0;) { const l = k >= 8 && (pos % 12) !== 8 ? 8 : 4; out.push({ pos, len: l, dur: l === 8 ? 'q' : '8', dot: 0, tup: b }); pos += l; len -= l; k -= l; } continue; }
+    }
+    const endOK = d => { const e = pos + d; return e % 12 === 0 || !isTri(Math.floor((e - 1) / 12)); };
+    let v = VALS.find(([d]) => d <= len && rel % ALIGN[d] === 0 && !(d === 48 && mlen !== 48) && endOK(d)) || VALS.find(([d]) => d <= len) || VALS[VALS.length - 1];
+    if (meter().d === 8 && v[0] === 12 && rel % 18 !== 0 && len >= 6) v = VALS[6]; // en 6/8, pas de noire à cheval sur le temps
+    if (v[0] > len) v = [len, '16', 0];
     out.push({ pos, len: v[0], dur: v[1], dot: v[2] }); pos += v[0]; len -= v[0];
   }
   return out;
@@ -237,7 +279,7 @@ function render() {
   const B = build(); lastBuild = B;
   const sig = st.key, W = Math.max(320, el.clientWidth || 900);
   const per = Math.max(1, Math.floor((W - 40) / (W < 600 ? 230 : 270)));
-  const lines = Math.ceil(B.nMeas / per), SYS = 230;
+  const lines = Math.ceil(B.nMeas / per), SYS = 280;
   el.insertAdjacentHTML('beforeend', `<h2 class="stitle">${esc(st.title || '')}</h2><p class="ssub">${esc(KEYS.find(k => k[0] === st.key)[1])} · ${st.meter} · noire = ${st.tempo}</p>`);
   const notesOf = []; // [main][mesure] -> StaveNote[] (pour les liaisons)
   [0, 1].forEach(h => notesOf[h] = []);
@@ -246,7 +288,7 @@ function render() {
     const sysDiv = document.createElement('div'); sysDiv.className = 'sys'; el.appendChild(sysDiv); // une ligne = un dessin : pas de coupure à l'impression
     const r = new VF.Renderer(sysDiv, VF.Renderer.Backends.SVG); r.resize(W, SYS); ctx = r.getContext();
     const svg = sysDiv.querySelector('svg'); svg.setAttribute('viewBox', `0 0 ${W} ${SYS}`); svg.style.width = '100%'; svg.style.height = 'auto';
-    const first = line * per, cnt = Math.min(per, B.nMeas - first), y = 30;
+    const first = line * per, cnt = Math.min(per, B.nMeas - first), y = 45;
     const head = 95 + Math.abs(sig) * 10 + (line === 0 ? 30 : 0);
     const w = (W - 40 - head) / per; // même largeur de mesure sur chaque ligne
     let x = 28;
@@ -261,7 +303,7 @@ function render() {
         new VF.StaveConnector(top, bot).setType(VF.StaveConnector.type.SINGLE_LEFT).setContext(ctx).draw();
       }
       new VF.StaveConnector(top, bot).setType(mi === B.nMeas - 1 ? VF.StaveConnector.type.BOLD_DOUBLE_RIGHT : VF.StaveConnector.type.SINGLE_RIGHT).setContext(ctx).draw();
-      const voices = [], beams = [];
+      const voices = [], beams = [], tupl = [];
       [[top, 'treble', 0], [bot, 'bass', 1]].forEach(([stave, clef, h]) => {
         const cur = {}; // altérations en cours dans la mesure
         const notes = B.hands[h][mi].map(x => {
@@ -281,7 +323,12 @@ function render() {
           n.__x = x; n.__ctx = ctx; return n;
         });
         notesOf[h][mi] = notes;
-        const v = new VF.Voice({ num_beats: B.M, beat_value: 16 }).setMode(VF.Voice.Mode.SOFT).addTickables(notes);
+        // triolets : un crochet « 3 » par temps en triolets
+        const tups = [];
+        notes.forEach(n => { const x = n.__x; if (x.tup === undefined) return; const last = tups[tups.length - 1]; if (last && last.b === x.tup) last.ns.push(n); else tups.push({ b: x.tup, ns: [n] }); });
+        tups.forEach(t => { t.obj = new VF.Tuplet(t.ns, { num_notes: 3, notes_occupied: 2, ratioed: false, bracketed: true }); });
+        tupl.push(...tups);
+        const v = new VF.Voice({ num_beats: meter().n, beat_value: meter().d }).setMode(VF.Voice.Mode.SOFT).addTickables(notes);
         voices.push([v, stave]);
         beams.push(...VF.Beam.generateBeams(notes.filter(n => !n.isRest()), { groups: meter().d === 8 ? [new VF.Fraction(3, 8)] : [new VF.Fraction(1, 4)] }));
       });
@@ -290,6 +337,7 @@ function render() {
       fmt.format(voices.map(v => v[0]), Math.max(40, top.getNoteEndX() - top.getNoteStartX() - 14));
       voices.forEach(([v, stave]) => v.draw(ctx, stave));
       beams.forEach(b => b.setContext(ctx).draw());
+      tupl.forEach(t => t.obj.setContext(ctx).draw());
       x += ww;
     }
   }
@@ -456,15 +504,20 @@ function toXML() {
 <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1">`;
   for (let mi = 0; mi < B.nMeas; mi++) {
     x += `<measure number="${mi + 1}">`;
-    if (mi === 0) x += `<attributes><divisions>4</divisions><key><fifths>${sig}</fifths></key><time><beats>${M.n}</beats><beat-type>${M.d}</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>
+    if (mi === 0) x += `<attributes><divisions>12</divisions><key><fifths>${sig}</fifths></key><time><beats>${M.n}</beats><beat-type>${M.d}</beat-type></time><staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>
 <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${st.tempo}</per-minute></metronome></direction-type><sound tempo="${st.tempo}"/></direction>`;
     [0, 1].forEach(h => {
       if (h === 1) x += `<backup><duration>${B.M}</duration></backup>`;
-      B.hands[h][mi].forEach(e => {
-        const common = `<duration>${e.len}</duration>${e.ms && e.tiePrev ? '<tie type="stop"/>' : ''}${e.ms && e.tieNext ? '<tie type="start"/>' : ''}<voice>${h ? 5 : 1}</voice>${e.whole ? '' : `<type>${XTYPE[e.dur]}</type>${e.dot ? '<dot/>' : ''}`}`;
-        const tied = e.ms && (e.tiePrev || e.tieNext) ? `<notations>${e.tiePrev ? '<tied type="stop"/>' : ''}${e.tieNext ? '<tied type="start"/>' : ''}</notations>` : '';
-        if (!e.ms) x += `<note><rest${e.whole ? ' measure="yes"' : ''}/>${common}<staff>${h + 1}</staff></note>`;
-        else e.ms.forEach((m, i) => { const s = spell(m, sig); x += `<note>${i ? '<chord/>' : ''}<pitch><step>${LETTERS[s.L]}</step>${s.a ? `<alter>${s.a}</alter>` : ''}<octave>${s.oct}</octave></pitch>${common}<staff>${h + 1}</staff>${tied}</note>`; });
+      const L = B.hands[h][mi];
+      L.forEach((e, k) => {
+        const tm = e.tup !== undefined ? '<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>' : '';
+        const tStart = e.tup !== undefined && (k === 0 || L[k - 1].tup !== e.tup), tStop = e.tup !== undefined && (k === L.length - 1 || L[k + 1].tup !== e.tup);
+        const tupN = (tStart ? '<tuplet type="start" bracket="yes"/>' : '') + (tStop ? '<tuplet type="stop"/>' : '');
+        const common = `<duration>${e.len}</duration>${e.ms && e.tiePrev ? '<tie type="stop"/>' : ''}${e.ms && e.tieNext ? '<tie type="start"/>' : ''}<voice>${h ? 5 : 1}</voice>${e.whole ? '' : `<type>${XTYPE[e.dur]}</type>${e.dot ? '<dot/>' : ''}`}${tm}`;
+        const tiedOnly = e.ms && (e.tiePrev || e.tieNext) ? `${e.tiePrev ? '<tied type="stop"/>' : ''}${e.tieNext ? '<tied type="start"/>' : ''}` : '';
+        const tied = tiedOnly || tupN ? `<notations>${tiedOnly}${tupN}</notations>` : '';
+        if (!e.ms) x += `<note><rest${e.whole ? ' measure="yes"' : ''}/>${common}<staff>${h + 1}</staff>${tupN ? `<notations>${tupN}</notations>` : ''}</note>`;
+        else e.ms.forEach((m, i) => { const s = spell(m, sig); x += `<note>${i ? '<chord/>' : ''}<pitch><step>${LETTERS[s.L]}</step>${s.a ? `<alter>${s.a}</alter>` : ''}<octave>${s.oct}</octave></pitch>${common}<staff>${h + 1}</staff>${i ? (tiedOnly ? `<notations>${tiedOnly}</notations>` : '') : tied}</note>`; });
       });
     });
     if (mi === B.nMeas - 1) x += '<barline location="right"><bar-style>light-heavy</bar-style></barline>';
@@ -475,7 +528,7 @@ function toXML() {
 
 // ---------- Export MIDI ----------
 function toMIDI() {
-  const evs = events(), T = 120; // 480 ticks par noire = 120 par double croche
+  const evs = events(), T = 40; // 480 ticks par noire = 40 par unité (1/12 de noire)
   const vlq = n => { const b = [n & 0x7f]; while ((n >>= 7)) b.unshift((n & 0x7f) | 0x80); return b; };
   const M = meter(), us = Math.round(60000000 / st.tempo);
   const ev = [
@@ -520,13 +573,13 @@ function renderLib() {
 }
 function loadPiece(p, id) {
   stopPlay(); PIECE.forEach(k => { delete st[k]; });
-  Object.assign(st, { title: 'Mon morceau', tempo: 72, meter: '4/4', key: 0, quant: '2', split: 60, takes: [] }, JSON.parse(JSON.stringify(p)));
+  Object.assign(st, { title: 'Mon morceau', tempo: 72, meter: '4/4', key: 0, quant: '6', split: 60, takes: [], unit: 12 }, migrate(JSON.parse(JSON.stringify(p))));
   st.cur = id;
   ['tempo', 'meter', 'key', 'quant', 'split', 'title', 'octMark', 'homeLay', 'homePer'].forEach(k => { if (st[k] !== undefined) $(k).value = st[k]; });
   save(); render();
 }
 $('lib').addEventListener('change', () => loadPiece(st.pieces[$('lib').value], $('lib').value));
-$('newp').addEventListener('click', () => { const t = prompt('Titre du nouveau morceau :', ''); if (t === null) return; loadPiece({ title: t.trim() || 'Mon morceau', tempo: st.tempo, meter: st.meter, key: st.key, quant: st.quant, split: st.split }, 'p' + Date.now()); say('Nouveau morceau : relie le piano et enregistre.', ''); });
+$('newp').addEventListener('click', () => { const t = prompt('Titre du nouveau morceau :', ''); if (t === null) return; loadPiece({ unit: 12, title: t.trim() || 'Mon morceau', tempo: st.tempo, meter: st.meter, key: st.key, quant: st.quant, split: st.split }, 'p' + Date.now()); say('Nouveau morceau : relie le piano et enregistre.', ''); });
 $('del').addEventListener('click', () => { if (!confirm(`Supprimer « ${st.title} » de cet appareil ?`)) return; delete st.pieces[st.cur]; const ids = Object.keys(st.pieces); if (ids.length) loadPiece(st.pieces[ids[0]], ids[0]); else loadPiece({}, 'p' + Date.now()); });
 const pieceText = () => JSON.stringify({ app: 'je-joue-ca-ecrit', v: 1, piece: snap() });
 $('send').addEventListener('click', () => {
