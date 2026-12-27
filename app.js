@@ -28,10 +28,10 @@ const octFr = d => Math.floor(d / 7) - 1; // convention française : do central 
 const strip = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const W = {};
 const add = (v, ...ws) => ws.forEach(w => W[strip(w)] = v);
-add({ l: 0 }, 'do', 'dos', 'dot', 'doh', 'deau', 'dau', 'doux', 'dodo', 'daux');
+add({ l: 0 }, 'do', 'dos', 'dot', 'doh', 'deau', 'dau', 'doux', 'daux');
 add({ l: 1 }, 'ré', 're', 'rai', 'raie', 'rais', 'rez', 'ray', 'rey', 'les', 'r', 'lait', 'laid', 'rêve', 'reh', 'rhé', 'fait', 'faits', 'fais', 'fée', 'fées', 'fé', 'fay', 'ret', 'raid');
-add({ l: 2 }, 'mi', 'mie', 'mis', 'mit', 'mii', 'my', 'mee', 'mais', 'mes', 'met', 'mets', 'mai', 'mil', 'nid', 'ni', 'me', 'mimi', 'm', 'mie.', 'miel');
-add({ l: 3 }, 'fa', 'fat', 'fas', 'far', 'fah', 'phare', 'va', 'fard', 'fact', 'ça', 'sa', 'fae', 'fame', 'femme', 'fa.', 'f', 'effe', 'famille', 'fafa', 'faa', 'faaa', 'fan', 'faon', 'faune', 'fanfare', 'phase', 'face');
+add({ l: 2 }, 'mi', 'mie', 'mis', 'mit', 'mii', 'my', 'mee', 'mais', 'mes', 'met', 'mets', 'mai', 'mil', 'nid', 'ni', 'me', 'm', 'mie.', 'miel');
+add({ l: 3 }, 'fa', 'fat', 'fas', 'far', 'fah', 'phare', 'va', 'fard', 'fact', 'ça', 'sa', 'fae', 'fame', 'femme', 'fa.', 'f', 'effe', 'faa', 'faaa', 'fan', 'faon', 'faune', 'fanfare', 'phase', 'face');
 add({ l: 4 }, 'sol', 'sole', 'sols', 'soles', 'saule', 'saules', 'solde', 'sold', 'soul', 'seule', 'sale', 'salle', 'sauls', 'saul', 'solo', 'sole.');
 add({ l: 5 }, 'la', 'là', 'las', 'lah', 'lat', 'lac', 'lasse');
 add({ l: 6 }, 'si', 'scie', 'six', '6', 'ci', 'sis', 'sie', 'sit', 'see', 'cie', 'sy', 'scies');
@@ -74,11 +74,102 @@ function splitGlued(tk) {
   const r = best[tk.length];
   return r && r.length >= 2 ? r : null;
 }
+// Décodeur phonétique : un mot français (tel que la reconnaissance l'a écrit) → suite de notes.
+// Il ne regarde jamais la note attendue : il dit seulement « quelles notes ce son contient ».
+function phon(word) {
+  let s = word.toLowerCase().replace(/['’`\-]/g, '');
+  const R = (a, b) => { s = s.replace(a, b); };
+  R(/h/g, '');
+  R(/eaux?$/g, 'o'); R(/eau/g, 'o'); R(/aux?$/g, 'o');
+  R(/([aeiouéèêy])ill/g, '$1j'); R(/ill/g, 'il');
+  R(/ch/g, 'S'); R(/ph/g, 'f'); R(/th/g, 't'); R(/gn/g, 'n'); R(/qu/g, 'k');
+  R(/c(?=[eiyéèêë])/g, 's'); R(/ç/g, 's'); R(/c/g, 'k');
+  R(/gu(?=[eiéèê])/g, 'g'); R(/g(?=[eiyéèê])/g, 'Z');
+  R(/x$/g, ''); R(/x/g, 'ks');
+  R(/ay/g, 'E'); R(/oi/g, 'wa'); R(/o[uùû]/g, 'U'); R(/a[iî]|ei/g, 'E'); R(/au/g, 'o');
+  if (s.length > 2) { R(/(er|ez|et|ed)$/g, 'E'); R(/es$/g, s.length <= 3 ? 'E' : ''); }
+  const V = 'aeiouyéèêëàâîïôûUE';
+  R(new RegExp(`(?:ain|ein|in|im|un|um|yn)(?![${V}nm])`, 'g'), 'I');
+  R(new RegExp(`(?:on|om)(?![${V}nm])`, 'g'), 'N');
+  R(new RegExp(`(?:an|am|en|em)(?![${V}nm])`, 'g'), 'A');
+  R(/[éèêë]/g, 'E'); R(/[àâ]/g, 'a'); R(/[îïy]/g, 'i'); R(/[ôo]/g, 'o'); R(/[ûüu]/g, 'u');
+  R(/(?<=[aeiouAINUE])s(?=[aeiouAINUE])/g, 'z');
+  R(/([bcdfgklmnprstvz])\1/g, '$1');
+  R(/(?<=[aeiouAINUE])[stdpz]+$/g, ''); R(/r[dt]$/g, 'r'); R(/(?<=[lrnm])s$/g, '');
+  if (s.length > 2) R(/(?<=[aeiouAINUE])e$/g, '');
+  R(/e/g, 'ə');
+  return s;
+}
+
+const TPL = [
+  ['do', 'do'], ['re', 'rE'], ['mi', 'mi'], ['fa', 'fa'], ['sol', 'sol'], ['la', 'la'], ['si', 'si'],
+  ['dièse', 'diEz'], ['dièse', 'djEz'], ['dièse', 'diE'], ['bémol', 'bEmol'], ['bécarre', 'bEkar'],
+  ['noire', 'nwar'], ['blanche', 'blAS'], ['ronde', 'rNd'], ['croche', 'kroS'], ['double', 'dUbl']
+];
+const SIM = {};
+[['o', 'N', .4], ['o', 'U', .5], ['E', 'i', .6], ['E', 'ə', .3], ['E', 'e', .2], ['i', 'ə', .5], ['a', 'A', .4], ['E', 'I', .5], ['o', 'ə', .6], ['o', 'u', .6],
+ ['d', 't', .4], ['s', 'z', .3], ['f', 'v', .5], ['b', 'p', .4], ['m', 'n', .5], ['k', 'g', .4], ['S', 's', .6], ['l', 'r', .9], ['i', 'j', .3]]
+  .forEach(([a, b, c]) => { SIM[a + b] = c; SIM[b + a] = c; });
+const sub = (a, b) => a === b ? 0 : (SIM[a + b] ?? 9);
+const VOW = 'aeiouyAINUEə';
+const skipCost = c => c === 'ə' ? .2 : c === 'j' || c === 'w' ? .5 : VOW.includes(c) ? 1 : .8;
+
+function phonNotes(word) {
+  const P = phon(word), n = P.length;
+  if (!n || n > 60) return null;
+  const best = Array(n + 1).fill(null); best[0] = { c: 0, notes: [] };
+  for (let i = 0; i < n; i++) {
+    const b = best[i]; if (!b) continue;
+    const put = (j, c, notes) => { if (!best[j] || c < best[j].c - 1e-9 || (Math.abs(c - best[j].c) < 1e-9 && notes.length < best[j].notes.length)) best[j] = { c, notes }; };
+    put(i + 1, b.c + ((i === n - 1 || (i === n - 2 && P[n - 1] === 'ə')) && !VOW.includes(P[i]) ? .4 : skipCost(P[i])), b.notes);
+    for (const [name, t] of TPL) {
+      // même longueur, substitutions seulement
+      if (i + t.length <= n) {
+        let c = 0; for (let k = 0; k < t.length && c < 9; k++) c += sub(t[k], P[i + k]);
+        if (c <= .9) put(i + t.length, b.c + c, b.notes.concat(name));
+      }
+      if (t.length === 2 && i === n - 1 && P[i] === t[0] && !VOW.includes(t[0])) put(n, b.c + .5, b.notes.concat(name));
+      // consonne finale partagée avec la note suivante (« solla » / « sola » = sol la)
+      if (t.length >= 3 && i + t.length - 1 < n && P[i + t.length - 1] === t[t.length - 1]) {
+        let c = .2; for (let k = 0; k < t.length - 1 && c < 9; k++) c += sub(t[k], P[i + k]);
+        if (c <= .9) put(i + t.length - 1, b.c + c, b.notes.concat(name));
+      }
+      // une lettre du modèle manquante (« so » pour sol), seulement pour les modèles longs
+      if (t.length >= 4) for (let del = 1; del < t.length; del++) {
+        const tt = t.slice(0, del) + t.slice(del + 1);
+        if (i + tt.length > n) continue;
+        let c = .8; for (let k = 0; k < tt.length && c < 9; k++) c += sub(tt[k], P[i + k]);
+        if (c <= .9) put(i + tt.length, b.c + c, b.notes.concat(name));
+      }
+    }
+  }
+  const r = best[n];
+  if (!r || !r.notes.length) return null;
+  if (r.c > (r.notes.length === 1 ? .6 : .6 * r.notes.length + .1)) return null;
+  return r.notes;
+}
+
 // Renvoie les notes trouvées, chacune avec l'index du dernier mot qui la compose (we)
 function parse(text, from) {
   const words = text.trim().split(/\s+/).filter(Boolean);
   const toks = [];
-  words.forEach((w, wi) => { if (wi >= (from || 0)) normWord(w).forEach(t => { const sp = W[t] ? null : splitGlued(t); (sp || [t]).forEach(x => toks.push([x, wi])); }); });
+  // 1) mots → jetons ; on garde l'orthographe d'origine (avec accents) pour le décodage phonétique
+  const raw = [];
+  words.forEach((w, wi) => {
+    if (wi < (from || 0)) return;
+    const ts = normWord(w);
+    ts.forEach(t => raw.push({ t, wi, orig: ts.length === 1 ? w.toLowerCase().replace(/[.,;:!?«»"()…]/g, '') : t }));
+  });
+  // 2) les jetons inconnus consécutifs sont décodés au son : « récit » = ré si, « Doremi fasol » = do ré mi fa sol
+  const decode = arr => { const r = phonNotes(arr.map(x => x.orig).join('')); return r && r.map(strip); };
+  for (let i = 0; i < raw.length;) {
+    if (W[raw[i].t]) { toks.push([raw[i].t, raw[i].wi]); i++; continue; }
+    let j = i; while (j < raw.length && !W[raw[j].t]) j++;
+    const run = raw.slice(i, j), whole = decode(run);
+    if (whole) whole.forEach(x => toks.push([x, run[0].wi]));
+    else run.forEach(x => { const r = decode([x]) || splitGlued(x.t); if (r) r.forEach(y => toks.push([y, x.wi])); });
+    i = j;
+  }
   // recoller « bé mol », « b mol », « bé carre », « double croche »
   for (let i = 0; i < toks.length - 1; i++) {
     const a = toks[i][0], b = toks[i + 1][0];
