@@ -27,7 +27,16 @@ function spell(midi, sig) {
 const LS = 'partition-v1';
 let st = { tempo: 72, meter: '4/4', key: 0, quant: '2', split: 60, title: 'Mon morceau', click: true, countin: true, takes: [] };
 try { Object.assign(st, JSON.parse(localStorage.getItem(LS)) || {}); } catch (e) {}
-const save = () => { try { localStorage.setItem(LS, JSON.stringify(st)); } catch (e) {} };
+// Morceaux enregistrés sur l'appareil : chaque morceau garde ses notes, ses réglages et ses corrections
+const PIECE = ['title', 'tempo', 'meter', 'key', 'quant', 'split', 'takes', 'fingers', 'arrows', 'notes', 'handOv', 'breaks', 'octMark', 'homeLay', 'homePer'];
+const snap = () => Object.fromEntries(PIECE.filter(k => st[k] !== undefined).map(k => [k, st[k]]));
+st.pieces = st.pieces || {};
+if (!st.cur) st.cur = 'p' + Date.now();
+const save = () => {
+  if (st.takes && st.takes.length) st.pieces[st.cur] = Object.assign(snap(), { date: new Date().toLocaleDateString('fr-FR') });
+  try { localStorage.setItem(LS, JSON.stringify(st)); } catch (e) { say('Mémoire du navigateur pleine : supprime un vieux morceau.', 'bad'); }
+  if (typeof renderLib === 'function') renderLib();
+};
 $('key').innerHTML = KEYS.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
 $('split').innerHTML = Array.from({ length: 25 }, (_, i) => 48 + i).map(m => { const s = spell(m, 0); return `<option value="${m}">${FR[s.L]}${s.a ? '♯' : ''}${s.oct}${m === 60 ? ' (do du milieu)' : ''}</option>`; }).join('');
 ['tempo', 'meter', 'key', 'quant', 'split', 'title'].forEach(id => {
@@ -228,16 +237,16 @@ function render() {
   const B = build(); lastBuild = B;
   const sig = st.key, W = Math.max(320, el.clientWidth || 900);
   const per = Math.max(1, Math.floor((W - 40) / (W < 600 ? 230 : 270)));
-  const lines = Math.ceil(B.nMeas / per), SYS = 250;
-  const r = new VF.Renderer(el, VF.Renderer.Backends.SVG);
-  r.resize(W, lines * SYS + 30);
-  const ctx = r.getContext();
-  const svg = el.querySelector('svg'); svg.setAttribute('viewBox', `0 0 ${W} ${lines * SYS + 30}`); svg.style.width = '100%'; svg.style.height = 'auto';
-  ctx.setFont('Inter', 14, 'bold'); ctx.fillText(st.title || '', W / 2 - (st.title || '').length * 4, 22);
+  const lines = Math.ceil(B.nMeas / per), SYS = 230;
+  el.insertAdjacentHTML('beforeend', `<h2 class="stitle">${esc(st.title || '')}</h2><p class="ssub">${esc(KEYS.find(k => k[0] === st.key)[1])} · ${st.meter} · noire = ${st.tempo}</p>`);
   const notesOf = []; // [main][mesure] -> StaveNote[] (pour les liaisons)
   [0, 1].forEach(h => notesOf[h] = []);
+  let ctx;
   for (let line = 0; line < lines; line++) {
-    const first = line * per, cnt = Math.min(per, B.nMeas - first), y = 40 + line * SYS;
+    const sysDiv = document.createElement('div'); sysDiv.className = 'sys'; el.appendChild(sysDiv); // une ligne = un dessin : pas de coupure à l'impression
+    const r = new VF.Renderer(sysDiv, VF.Renderer.Backends.SVG); r.resize(W, SYS); ctx = r.getContext();
+    const svg = sysDiv.querySelector('svg'); svg.setAttribute('viewBox', `0 0 ${W} ${SYS}`); svg.style.width = '100%'; svg.style.height = 'auto';
+    const first = line * per, cnt = Math.min(per, B.nMeas - first), y = 30;
     const head = 95 + Math.abs(sig) * 10 + (line === 0 ? 30 : 0);
     const w = (W - 40 - head) / per; // même largeur de mesure sur chaque ligne
     let x = 28;
@@ -269,7 +278,7 @@ function render() {
             });
           }
           if (x.dot) VF.Dot.buildAndAttach([n], { all: true });
-          n.__x = x; return n;
+          n.__x = x; n.__ctx = ctx; return n;
         });
         notesOf[h][mi] = notes;
         const v = new VF.Voice({ num_beats: B.M, beat_value: 16 }).setMode(VF.Voice.Mode.SOFT).addTickables(notes);
@@ -292,10 +301,10 @@ function render() {
       const m = flat[i + 1]; if (!m) return;
       const idx = n.__x.ms.map((_, j) => j);
       const sameLine = Math.floor(B.hands[h].findIndex(ms => ms.includes(n.__x)) / per) === Math.floor(B.hands[h].findIndex(ms => ms.includes(m.__x)) / per);
-      if (sameLine) new VF.StaveTie({ first_note: n, last_note: m, first_indices: idx, last_indices: idx }).setContext(ctx).draw();
+      if (sameLine) new VF.StaveTie({ first_note: n, last_note: m, first_indices: idx, last_indices: idx }).setContext(n.__ctx).draw();
       else {
-        new VF.StaveTie({ first_note: n, last_note: null, first_indices: idx, last_indices: idx }).setContext(ctx).draw();
-        new VF.StaveTie({ first_note: null, last_note: m, first_indices: idx, last_indices: idx }).setContext(ctx).draw();
+        new VF.StaveTie({ first_note: n, last_note: null, first_indices: idx, last_indices: idx }).setContext(n.__ctx).draw();
+        new VF.StaveTie({ first_note: null, last_note: m, first_indices: idx, last_indices: idx }).setContext(m.__ctx).draw();
       }
     });
   });
@@ -328,10 +337,14 @@ function fingering(groups, right) { // doigtés proposés : une position de main
   const f = [];
   windows(groups).forEach(w => {
     const span = w.hi - w.lo;
+    // degrés utilisés dans la position → doigts distincts, dans l'ordre, répartis sur l'écart
+    const used = [...new Set(w.idx.flatMap(i => groups[i].ms.map(dia)))].sort((x, y) => x - y), fmap = {};
+    let prevF = 0;
+    used.forEach((d, j) => { const o = d - w.lo, tgt = span <= 4 ? o + 1 : 1 + Math.round(o * 4 / span); const fj = Math.min(5, Math.max(prevF + 1, Math.min(tgt, 5 - (used.length - 1 - j)))); fmap[d] = fj; prevF = fj; });
     w.idx.forEach(i => {
       const g = groups[i], ds = g.ms.map(dia), lo = Math.min(...ds), hi = Math.max(...ds);
       if (hi - lo > 5) { const k = ds.length; f[i] = ds.map((d, j) => right ? [1, 2, 3, 5][j === k - 1 ? 3 : Math.min(2, j)] : [5, 3, 2, 1][j === k - 1 ? 3 : Math.min(2, j)]); return; }
-      f[i] = ds.map(d => { const o = d - w.lo, r = span <= 4 ? o : Math.round(o * 4 / span); return right ? r + 1 : 5 - r; });
+      f[i] = ds.map(d => right ? fmap[d] : 6 - fmap[d]);
     });
   });
   return f;
@@ -495,9 +508,46 @@ $('xml').addEventListener('click', () => download(toXML(), fname('.musicxml'), '
 $('mid').addEventListener('click', () => download(toMIDI(), fname('.mid'), 'audio/midi'));
 ['view', 'octMark', 'homePer', 'homeLay'].forEach(id => { $(id).value = st[id] || $(id).value; st[id] = $(id).value; $(id).addEventListener('change', () => { st[id] = $(id).value; save(); render(); }); });
 $('tool').addEventListener('change', () => $('home').classList.toggle('cutting', $('tool').value === 'cut'));
-$('print').addEventListener('click', () => window.print());
 $('resetF').addEventListener('click', () => { if (!confirm('Enlever tous tes changements (doigtés, flèches, textes, mains, lignes) ?')) return; st.fingers = {}; st.arrows = {}; st.breaks = []; st.notes = {}; st.handOv = {}; save(); render(); });
 $('undo').addEventListener('click', () => { st.takes.pop(); save(); render(); });
 $('clear').addEventListener('click', () => { if (confirm('Effacer toute la partition ?')) { st.takes = []; save(); render(); } });
-window.__part = { st, pedals, renderHome, spell, build, render, toXML, toMIDI, events, setTakes: t => { st.takes = t; render(); } };
+// ---------- Mes morceaux, envoi et PDF ----------
+function renderLib() {
+  const ids = Object.keys(st.pieces).sort((a, b) => b.localeCompare(a));
+  $('lib').innerHTML = (st.pieces[st.cur] ? '' : `<option value="${st.cur}">${esc(st.title || 'Nouveau morceau')} (pas encore joué)</option>`) +
+    ids.map(id => `<option value="${id}">${esc(st.pieces[id].title || 'Sans titre')} · ${st.pieces[id].date || ''}</option>`).join('');
+  $('lib').value = st.cur; $('del').disabled = !st.pieces[st.cur];
+}
+function loadPiece(p, id) {
+  stopPlay(); PIECE.forEach(k => { delete st[k]; });
+  Object.assign(st, { title: 'Mon morceau', tempo: 72, meter: '4/4', key: 0, quant: '2', split: 60, takes: [] }, JSON.parse(JSON.stringify(p)));
+  st.cur = id;
+  ['tempo', 'meter', 'key', 'quant', 'split', 'title', 'octMark', 'homeLay', 'homePer'].forEach(k => { if (st[k] !== undefined) $(k).value = st[k]; });
+  save(); render();
+}
+$('lib').addEventListener('change', () => loadPiece(st.pieces[$('lib').value], $('lib').value));
+$('newp').addEventListener('click', () => { const t = prompt('Titre du nouveau morceau :', ''); if (t === null) return; loadPiece({ title: t.trim() || 'Mon morceau', tempo: st.tempo, meter: st.meter, key: st.key, quant: st.quant, split: st.split }, 'p' + Date.now()); say('Nouveau morceau : relie le piano et enregistre.', ''); });
+$('del').addEventListener('click', () => { if (!confirm(`Supprimer « ${st.title} » de cet appareil ?`)) return; delete st.pieces[st.cur]; const ids = Object.keys(st.pieces); if (ids.length) loadPiece(st.pieces[ids[0]], ids[0]); else loadPiece({}, 'p' + Date.now()); });
+const pieceText = () => JSON.stringify({ app: 'je-joue-ca-ecrit', v: 1, piece: snap() });
+$('send').addEventListener('click', () => {
+  const t = pieceText();
+  const ok = () => { $('send').textContent = 'Copié ! Colle-le-moi dans la conversation'; setTimeout(() => $('send').textContent = 'Copier pour Claude', 3000); };
+  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(ok).catch(() => { $('sendTxt').hidden = false; $('sendTxt').value = t; $('sendTxt').select(); });
+});
+$('file').addEventListener('click', () => download(pieceText(), fname('.json'), 'application/json'));
+$('open').addEventListener('click', () => $('openIn').click());
+$('openIn').addEventListener('change', async () => {
+  const f = $('openIn').files[0]; if (!f) return;
+  try { const d = JSON.parse(await f.text()); const p = d.piece || d; if (!Array.isArray(p.takes)) throw 0; loadPiece(p, 'p' + Date.now()); say(`« ${st.title} » ouvert.`, ''); }
+  catch (e) { say('Ce fichier n\'est pas un morceau de cette page.', 'bad'); }
+  $('openIn').value = '';
+});
+$('pdf').addEventListener('click', () => { const t = document.title; document.title = st.title || 'Partition'; window.print(); setTimeout(() => document.title = t, 1000); });
+// à l'impression : partition redessinée à la largeur d'une page A4
+let printing = false;
+window.addEventListener('beforeprint', () => { printing = true; $('score').style.width = '720px'; render(); });
+window.addEventListener('afterprint', () => { printing = false; $('score').style.width = ''; render(); });
+renderLib();
+
+window.__part = { st, loadPiece, pieceText, pedals, renderHome, spell, build, render, toXML, toMIDI, events, setTakes: t => { st.takes = t; render(); } };
 render();

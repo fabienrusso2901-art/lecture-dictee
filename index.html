@@ -55,7 +55,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visi
 .notes button{font-weight:700;font-size:20px;min-height:58px;padding:8px 2px;background:var(--chip)}
 .alts,.durs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
 .alts button,.durs button{flex:1 1 0;font-size:17px}
-.tourBar button{background:#fff;color:#1d2142;font-weight:700;flex:0 0 auto}.tourBar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end;margin-top:12px}.tourBar label{color:#c9c6e8;font-size:14px;display:flex;flex-direction:column;gap:4px;flex:1 1 200px;min-width:0}.tourBar select{max-width:100%}
+.tourBar button{background:#fff;color:#1d2142;font-weight:700;flex:1 1 40%}.tourSet{flex:1 1 100%;color:#c9c6e8;font-size:14px}.tourSet summary{cursor:pointer;min-height:32px}.tourBar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end;margin-top:12px}.tourBar label{color:#c9c6e8;font-size:14px;display:flex;flex-direction:column;gap:4px;flex:1 1 200px;min-width:0}.tourBar select{max-width:100%}
 .tourInfo{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#2d2a52;color:#fff;border-radius:12px;padding:8px 12px;margin-bottom:10px;font-size:15px}.tourInfo button{font-size:14px}
 #quals button{flex:1 1 28%;font-size:15px}
 button.arm{background:var(--band);color:#fff}
@@ -103,10 +103,10 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 <div id="chordOpts" class="quick" style="grid-column:1/-1;margin:0" hidden><div><label for="chordLevel">Accords</label><select id="chordLevel"><option value="1">Majeurs et mineurs, position fondamentale</option><option value="2">+ renversements</option><option value="3">+ septièmes et accord diminué</option></select></div>
 <div><label for="chordShape">Présentation</label><select id="chordShape"><option value="block">Accord plaqué</option><option value="arp">Arpège</option><option value="mix">Les deux, mélangés</option></select></div></div></div>
 <div class="tourBar"><button type="button" class="primary" id="btnRandom">🎲 Série aléatoire</button><button type="button" class="primary" id="btnTour">Parcours d'exercices</button>
-<label>Niveau du parcours <select id="tourLvl"></select></label>
+<details class="tourSet"><summary>Réglages du parcours : niveau, ordre, longueur</summary><div class="tourBar" style="margin-top:6px"><label>Niveau du parcours <select id="tourLvl"></select></label>
 <label>Ordre <select id="tourOrder"><option value="his">2 sol, 2 fa, accords sol, accords fa, arpèges sol, arpèges fa</option><option value="alt">Alterné : sol, fa, sol, fa, puis accords et arpèges</option><option value="clef">Clé par clé : tout en sol, puis tout en fa</option><option value="shuffle">Au hasard</option></select></label>
 <label>Longueur <select id="tourLen"><option value="6">Courte (6 notes)</option><option value="10">Moyenne (10 notes)</option><option value="16">Longue (16 notes)</option></select></label></div>
-<p class="small" id="lvlInfo" style="margin:6px 0 0;color:#c9c6e8"></p>
+<p class="small" id="lvlInfo" style="margin:6px 0 0;color:#c9c6e8"></p></details></div>
 </div></header>
 <main>
 <div class="tourInfo" id="tourInfo" hidden><span id="tourTxt"></span><button type="button" id="tourStop">Arrêter</button></div>
@@ -191,8 +191,9 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 <div class="row" style="margin-top:4px"><button type="button" class="primary" id="jcopy">Copier le journal</button><button type="button" id="jclear">Vider</button></div>
 <pre id="jlist" tabindex="0" style="white-space:pre-wrap;font-size:13px;max-height:260px;overflow:auto;margin-top:10px"></pre></details>
 <p class="small" id="micNote" style="margin-top:14px">La voix marche dans Chrome ou Edge, sur ordinateur ou sur Android. Ailleurs, utilise les boutons.</p>
+<p class="small" style="text-align:center;margin-top:24px;opacity:.7">Version du 27/12/2026 · 11h00. Si un bouton manque, recharge la page (Ctrl+F5 sur PC).</p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/vexflow@4.2.3/build/cjs/vexflow-bravura.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=202612271057"></script>
 </body>
 </html>

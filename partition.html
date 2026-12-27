@@ -59,7 +59,10 @@ main{padding:0 12px 40px;margin-top:-56px}
 .flow .grp,.flow .up{position:static}.flow .nl{flex-basis:100%;height:0}
 .ann{display:block;font:italic 12px/1.1 Inter,sans-serif;white-space:nowrap}
 .plus{font-size:13px;align-self:flex-end;margin-right:2px}
-@media print{header,.bar,.status,.card,.noprint{display:none!important}main{margin:0;padding:0;max-width:none}.sheet{box-shadow:none;padding:0}.band{break-inside:avoid}}
+@page{size:A4;margin:14mm 12mm}
+.stitle{font:700 24px/1.2 Georgia,serif;text-align:center;margin:8px 0 0;color:#171a2b}.ssub{text-align:center;margin:2px 0 0;font-size:13px;color:#555}
+.sys{break-inside:avoid}
+@media print{body{background:#fff}header,.bar,.status,.card,.noprint,#homeHelp{display:none!important}main{margin:0;padding:0;max-width:none}.sheet{box-shadow:none;padding:0;border-radius:0}.band,.flow .col{break-inside:avoid}#score{margin:0 auto}}
 </style>
 </head>
 <body>
@@ -88,13 +91,21 @@ main{padding:0 12px 40px;margin-top:-56px}
 </div>
 </div></header>
 <main>
+<div class="card noprint" style="margin:0 0 12px"><div class="bar" style="margin:0;align-items:end">
+<div style="flex:1 1 260px"><label for="lib" style="color:var(--mute)">Mes morceaux (gardés sur cet appareil)</label><select id="lib" style="background:var(--card);color:var(--ink);border-color:var(--line)"></select></div>
+<button type="button" id="newp">+ Nouveau morceau</button><button type="button" id="del">Supprimer</button></div>
+<div class="bar" style="margin-top:10px">
+<button type="button" id="pdf" class="rec" style="background:var(--band);color:#fff;font-weight:700">PDF / Imprimer</button>
+<button type="button" id="send">Copier pour Claude</button><button type="button" id="file">Télécharger le morceau (.json)</button><button type="button" id="open">Ouvrir un morceau</button><input type="file" id="openIn" accept=".json,application/json" hidden></div>
+<p class="small" style="margin:8px 0 0">PDF : dans la fenêtre d'impression, choisis « Enregistrer au format PDF », format A4. Le PDF montre l'affichage choisi juste en dessous (partition ou feuille maison).</p>
+<textarea id="sendTxt" hidden readonly rows="5" style="width:100%;margin-top:8px;font-size:12px"></textarea></div>
 <div class="bar noprint" style="margin:0 0 10px;align-items:end">
 <div><label for="view" style="color:var(--mute)">Affichage</label><select id="view" style="background:var(--card);color:var(--ink);border-color:var(--line)"><option value="score">Partition (portées)</option><option value="home">Feuille maison (sans portée)</option></select></div>
 <span id="homeOpts" class="bar" style="margin:0;align-items:end">
 <div><label for="octMark" style="color:var(--mute)">Octaves</label><select id="octMark" style="background:var(--card);color:var(--ink);border-color:var(--line)"><option value="arrows">Flèches : ← plus grave, → plus aiguë</option><option value="num">Petit chiffre (do4 = do du milieu)</option><option value="none">Pas indiquées</option></select></div>
 <div><label for="homeLay" style="color:var(--mute)">Placement</label><select id="homeLay" style="background:var(--card);color:var(--ink);border-color:var(--line)"><option value="flow">À la suite, comme à la main</option><option value="time">Selon le temps (espacé)</option></select></div>
 <div><label for="homePer" style="color:var(--mute)">Longueur d'une ligne (selon le temps)</label><select id="homePer" style="background:var(--card);color:var(--ink);border-color:var(--line)"><option value="1">Courte (1 mesure)</option><option value="2" selected>Moyenne (2 mesures)</option><option value="3">Longue (3 mesures)</option><option value="4">Très longue (4 mesures)</option></select></div>
-<div><label for="tool" style="color:var(--mute)">Quand je clique sur une note</label><select id="tool" style="background:var(--card);color:var(--ink);border-color:var(--line)"><option value="finger">Changer le doigté (1 à 5, puis aucun)</option><option value="arrow">Mettre ou enlever une flèche ← →</option><option value="note">Écrire un texte (ex. « en croisant ! »)</option><option value="hand">La passer dans l'autre main</option><option value="cut">Commencer une nouvelle ligne ici</option></select></div><button type="button" id="resetF">Tout remettre comme proposé</button><button type="button" id="print">Imprimer</button></span>
+<div><label for="tool" style="color:var(--mute)">Quand je clique sur une note</label><select id="tool" style="background:var(--card);color:var(--ink);border-color:var(--line)"><option value="finger">Changer le doigté (1 à 5, puis aucun)</option><option value="arrow">Mettre ou enlever une flèche ← →</option><option value="note">Écrire un texte (ex. « en croisant ! »)</option><option value="hand">La passer dans l'autre main</option><option value="cut">Commencer une nouvelle ligne ici</option></select></div><button type="button" id="resetF">Tout remettre comme proposé</button></span>
 </div>
 <div class="sheet"><div id="score"></div><div id="home" hidden></div></div>
 <p class="small noprint" id="homeHelp">Feuille maison : choisis ce que fait un clic sur une note (doigté, flèche d'octave, texte, changer de main, nouvelle ligne). Bleu en haut = main droite, rouge en bas = main gauche, ↑ = reprise de pédale, note en MAJUSCULES = octave jouée d'une main (pouce et 5), « +sol# » = note ajoutée à cette octave.</p>
@@ -114,8 +125,9 @@ main{padding:0 12px 40px;margin-top:-56px}
 </ul>
 <p class="small">Ce qui reste approximatif : les rythmes rapides ou très libres (rubato), les notes jouées un peu avant le temps, et la séparation des mains autour du point de partage. Plus tu joues régulièrement au clic, plus la partition est juste.</p>
 </div>
+<p class="small noprint" style="text-align:center;margin-top:24px;opacity:.7">Version du 27/12/2026 · 11h00</p>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/vexflow@4.2.3/build/cjs/vexflow-bravura.js"></script>
-<script src="partition.js"></script>
+<script src="partition.js?v=202612271057"></script>
 </body>
 </html>
