@@ -688,11 +688,15 @@ function finish() {
   run.over = true; run.t1 = performance.now(); hud();
   const secs = elapsed(), per = secs / run.done, pct = Math.round(100 * run.first / run.done);
   const c = run.cfg;
-  const cfgTxt = [c.mode === 'free' ? 'lecture libre' : c.mode === 'line' ? 'partition' : 'notes', c.clef === 'both' ? 'sol+fa' : c.clef === 'treble' ? 'sol' : 'fa', c.accid ? 'altér.' : '', c.rhythm && c.mode !== 'notes' ? 'rythme' : ''].filter(Boolean).join(' · ');
+  const cfgTxt = [c.mode === 'free' ? 'lecture libre' : c.mode === 'line' ? 'partition' : c.mode === 'chords' ? 'accords' : 'notes', c.clef === 'both' ? 'sol+fa' : c.clef === 'treble' ? 'sol' : 'fa', c.accid ? 'altér.' : '', c.rhythm && c.mode !== 'notes' ? 'rythme' : ''].filter(Boolean).join(' · ');
   const prev = store.hist.filter(h => h.cfg === cfgTxt);
   const best = prev.length ? Math.min(...prev.map(h => h.per)) : null;
   const d = new Date();
-  store.hist.push({ date: `${d.getDate()}/${d.getMonth() + 1}`, cfg: cfgTxt, n: run.done, pct, per: +per.toFixed(2) });
+  store.hist.push({ date: `${d.getDate()}/${d.getMonth() + 1}`, cfg: cfgTxt, n: run.done, pct, per: +per.toFixed(2),
+    hm: `${d.getHours()}h${String(d.getMinutes()).padStart(2, '0')}`, err: run.errors, secs: Math.round(secs),
+    key: c.mixKeys ? 'armures mélangées' : (KEYS.find(k => k[0] === +c.sig) || [0, ''])[1],
+    inp: c.input === 'midi' ? 'piano USB' : c.input === 'piano' ? 'piano (micro)' : 'voix',
+    lvl: c.mode === 'chords' ? `niveau ${c.chordLevel} · ${c.chordShape === 'arp' ? 'arpèges' : 'plaqués'}` : `lignes sup. ${c.ledger}` });
   store.hist = store.hist.slice(-30); save();
   $('resBig').innerHTML = [[fmt(secs), 'temps total'], [per.toFixed(1) + ' s', 'par note'], [pct + ' %', 'justes du 1er coup'], [run.errors, 'erreurs']]
     .map(([a, b]) => `<span><b>${a}</b>${b}</span>`).join('');
@@ -1085,6 +1089,27 @@ $('restart').addEventListener('click', () => { newRun(); say('Nouvelle série. D
 $('again').addEventListener('click', () => { newRun(); say('C\'est reparti. Dis la note.', ''); window.scrollTo({ top: 0, behavior: 'smooth' }); });
 $('jcopy').addEventListener('click', () => { const txt = journal.join('\n') || '(vide)'; navigator.clipboard.writeText(txt).then(() => { $('jcopy').textContent = 'Copié !'; setTimeout(() => $('jcopy').textContent = 'Copier le journal', 1500); }).catch(() => { $('jlist').focus(); }); });
 $('jclear').addEventListener('click', () => { journal.length = 0; $('jlist').textContent = ''; });
+function resultsText() {
+  const d = new Date();
+  const L = [`Lecture à la dictée : mes résultats (copiés le ${d.getDate()}/${d.getMonth() + 1} à ${d.getHours()}h${String(d.getMinutes()).padStart(2, '0')})`, '', 'Dernières séries (de la plus ancienne à la plus récente) :'];
+  const h = store.hist.slice(-15);
+  if (!h.length) L.push('(aucune série terminée)');
+  h.forEach(x => L.push('- ' + [x.date + (x.hm ? ' ' + x.hm : ''), x.cfg, x.key, x.lvl, x.inp, `${x.n} ${x.cfg && x.cfg.startsWith('accords') ? 'accords' : 'notes'}`,
+    `${String(x.per.toFixed(1)).replace('.', ',')} s par ${x.cfg && x.cfg.startsWith('accords') ? 'accord' : 'note'}`, `${x.pct} % justes du 1er coup`,
+    x.err != null ? `${x.err} erreur${x.err > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')));
+  const m = Object.entries(store.miss).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 12);
+  L.push('', 'Mes pièges (les plus ratés) :');
+  if (!m.length) L.push('(aucun)');
+  m.forEach(([k, v]) => L.push(`- ${k} : ${v} fois`));
+  return L.join('\n');
+}
+$('rcopy').addEventListener('click', () => {
+  const txt = resultsText(), b = $('rcopy');
+  const done = () => { b.textContent = 'Copié ! Colle-le-moi dans la conversation'; setTimeout(() => b.textContent = 'Copier mes résultats', 2500); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(done).catch(() => { $('rtext').hidden = false; $('rtext').value = txt; $('rtext').select(); });
+  else { $('rtext').hidden = false; $('rtext').value = txt; $('rtext').select(); }
+});
+$('rcopy2').addEventListener('click', () => { $('rcopy').click(); $('rcopy2').textContent = 'Copié !'; setTimeout(() => $('rcopy2').textContent = 'Copier mes résultats', 2500); });
 $('clearMiss').addEventListener('click', () => { store.miss = {}; save(); renderSide(); });
 document.addEventListener('keydown', e => {
   if (e.target.closest('select,input')) return;

@@ -134,7 +134,7 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 <h2>Série terminée</h2>
 <div class="big" id="resBig"></div>
 <div id="resMsg"></div>
-<div class="row" style="margin-top:10px"><button class="primary" id="again" type="button">Recommencer</button></div>
+<div class="row" style="margin-top:10px"><button class="primary" id="again" type="button">Recommencer</button><button type="button" id="rcopy2">Copier mes résultats</button></div>
 </div>
 
 
@@ -170,6 +170,9 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 <p class="small">Les réglages s'appliquent à la prochaine série. Dans une ligne de partition, une altération accidentelle vaut jusqu'à la barre de mesure, comme dans une vraie partition.</p>
 </details>
 
+<div class="card" style="text-align:center"><button type="button" class="primary" id="rcopy">Copier mes résultats</button>
+<p class="small" style="margin:6px 0 0">Un clic, puis colle-le-moi dans la conversation : tes séries et tes pièges, pour suivre ta progression.</p>
+<textarea id="rtext" hidden readonly rows="8" style="width:100%;margin-top:8px;font-size:13px"></textarea></div>
 <div class="row">
 <div class="card"><h2>Tes dernières séries (temps moyen par note)</h2><div class="hist" id="hist"><span class="small">Rien encore : fais ta première série.</span></div></div>
 <div class="card"><h2>Tes pièges (notes les plus ratées)</h2><ol class="miss" id="miss"><li class="small">Pas encore de données.</li></ol>
