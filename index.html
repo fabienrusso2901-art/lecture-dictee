@@ -77,6 +77,7 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 .bar{height:12px;border-radius:6px;background:var(--acc)}
 .miss{margin:0;padding-left:18px;font-size:15px}
 .small{font-size:14px;color:var(--mute)}
+.fchip{margin:3px;font-size:14px;min-height:38px}.fchip.ok{background:#d7f2e8;color:#0b5c45}.fchip.bad{background:#fbdcd6;color:#8f2412}.fchip.miss{background:var(--chip);color:var(--mute)}
 .primary{background:var(--band);color:#fff;font-weight:700}
 </style>
 </head>
@@ -93,6 +94,7 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 </div></header>
 <main>
 <div class="sheet" id="sheet"><span class="tag" id="tag"></span><div id="staff" role="img" aria-label="Portée"></div></div>
+<div id="freeRes"></div>
 <div class="pad" id="pad">
 <h2 id="padTitle">Sans micro : touche l'altération si besoin, puis la note</h2>
 <div class="alts" id="alts"></div>
@@ -113,6 +115,8 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 <div class="microw">
 <button id="mic" type="button"><span class="dot"></span><span id="micTxt">Parler</span></button>
 <button id="skip" type="button">Passer</button>
+<button id="fdone" type="button" class="primary" hidden>Terminé</button>
+<button id="fnext" type="button" class="primary" hidden>Ligne suivante</button>
 <button id="restart" type="button">Nouvelle série</button>
 </div>
 
@@ -129,9 +133,9 @@ select{font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:10px
 <summary>Réglages</summary>
 <div class="grid2">
 <div><label for="input">Je réponds</label>
-<select id="input"><option value="voice">En disant la note</option><option value="piano">En jouant la note au piano</option></select></div>
+<select id="input"><option value="voice">En disant la note</option><option value="piano">En jouant la note au piano (micro)</option><option value="midi">Avec mon piano relié en USB (le plus précis)</option></select></div>
 <div><label for="mode">Exercice</label>
-<select id="mode"><option value="notes">Note par note</option><option value="line">Ligne de partition</option></select></div>
+<select id="mode"><option value="notes">Note par note</option><option value="line">Ligne de partition</option><option value="free">Lecture libre : toute la ligne, correction à la fin</option></select></div>
 <div><label for="clef">Clé</label>
 <select id="clef"><option value="treble">Clé de sol</option><option value="bass">Clé de fa</option><option value="both">Les deux, mélangées</option></select></div>
 <div><label for="sig">Armure (majeur / relatif mineur)</label>

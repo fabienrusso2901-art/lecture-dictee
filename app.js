@@ -289,16 +289,97 @@ function makeSingle() {
   return { clef: run.clef, sig: run.sig, notes: [n] };
 }
 
+const isLine = () => run.cfg.mode !== 'notes';
+const isFree = () => run && run.cfg.mode === 'free';
 function nextLineOrNote(first) {
-  run.line = run.cfg.mode === 'line' ? makeLine() : makeSingle();
+  run.line = isLine() ? makeLine() : makeSingle();
   run.idx = 0; run.triesHere = 0;
-  run.line.notes[0].state = 'cur';
+  $('skip').hidden = isFree();
+  if (isFree()) {
+    run.free = { fin: '', part: '', btn: [], t0: performance.now(), shown: false };
+    $('freeRes').innerHTML = ''; $('fdone').hidden = false; $('fnext').hidden = true;
+    $('heard').textContent = '';
+  } else run.line.notes[0].state = 'cur';
   draw();
   $('hint').textContent = '';
   if (!first) setTag();
 }
 
 const current = () => run.line && run.line.notes[run.idx];
+
+
+// ---------- Lecture libre : on lit toute la ligne, correction à la fin ----------
+const itemName = it => (it.midi != null ? '' : '') + NAMES[it.l] + (it.a === 1 ? '♯' : it.a === -1 ? '♭' : '') + (it.u ? ' ' + DURNAME[it.u] : '');
+function freeItems() { const f = run.free; return f.btn.length ? f.btn : parse((f.fin + ' ' + f.part).trim()); }
+function showFreeHeard() {
+  const its = freeItems();
+  $('heard').textContent = its.length ? `Compris (${its.length}/${run.line.notes.length}) : ${its.map(itemName).join(', ')}` : '';
+}
+function freeText(text, final) {
+  const f = run.free; if (!f || f.shown || run.over) return;
+  startClock();
+  if (text.trim()) lastRaw = text;
+  if (final) { f.fin += ' ' + text; f.part = ''; } else f.part = text;
+  showFreeHeard();
+  if (final && freeItems().length >= run.line.notes.length) finishLine();
+}
+// Aligne ce qui a été dit sur les notes de la ligne (une note sautée = « pas entendu », une répétition est ignorée)
+function align(notes, said) {
+  const n = notes.length, m = said.length, INF = 1e9;
+  const dp = Array.from({ length: n + 1 }, () => Array(m + 1).fill(INF)), bt = dp.map(r => r.map(() => null));
+  dp[0][0] = 0;
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) {
+    const c = dp[i][j]; if (c >= INF) continue;
+    if (i < n && j < m) { const k = c + (judge(said[j], notes[i]).ok ? 0 : 1); if (k < dp[i + 1][j + 1]) { dp[i + 1][j + 1] = k; bt[i + 1][j + 1] = 'm'; } }
+    if (i < n && c + 1 < dp[i + 1][j]) { dp[i + 1][j] = c + 1; bt[i + 1][j] = 'x'; }
+    if (j < m && c + .6 < dp[i][j + 1]) { dp[i][j + 1] = c + .6; bt[i][j + 1] = 'e'; }
+  }
+  const res = Array(n).fill(null);
+  for (let i = n, j = m; i > 0 || j > 0;) {
+    const b = bt[i][j];
+    if (b === 'm') { res[i - 1] = said[j - 1]; i--; j--; } else if (b === 'x') { res[i - 1] = null; i--; } else j--;
+  }
+  return res;
+}
+function finishLine() {
+  const f = run.free; if (!f || f.shown) return;
+  f.shown = true; f.secs = (performance.now() - f.t0) / 1000;
+  const got = align(run.line.notes, freeItems());
+  run.line.notes.forEach((n, i) => {
+    const it = got[i];
+    n.said = it; n.state = !it ? 'miss' : judge(it, n).ok ? 'ok' : 'bad';
+  });
+  renderFree();
+  $('fdone').hidden = true; $('fnext').hidden = false;
+  $('fnext').focus({ preventScroll: true });
+}
+function renderFree() {
+  const notes = run.line.notes;
+  notes.forEach(n => { n.label = n.state === 'ok' ? noteName(n).replace(' dièse', '♯').replace(' bémol', '♭') : n.state === 'bad' ? '✗ ' + itemName(n.said) : '?'; });
+  draw();
+  const ok = notes.filter(n => n.state === 'ok').length;
+  say(`${ok}/${notes.length} justes en ${run.free.secs.toFixed(1)} s`, ok === notes.length ? 'ok' : 'bad');
+  $('freeRes').innerHTML = '<p class="small" style="margin:6px 0">Touche une note si le micro s\'est trompé et que tu avais juste :</p>' +
+    notes.map((n, i) => `<button type="button" data-i="${i}" class="fchip ${n.state}">${i + 1}. ${noteName(n)}${n.state === 'ok' ? ' ✓' : n.state === 'bad' ? ' ✗ (' + itemName(n.said) + ')' : ' : pas entendu'}</button>`).join('');
+}
+function nextFree() {
+  const f = run.free; if (!f) return;
+  if (!f.shown) finishLine();
+  const notes = run.line.notes;
+  notes.forEach(n => {
+    run.done++;
+    if (n.state === 'ok') run.first++; else {
+      run.errors++;
+      const label = `${noteName(n)} · ${n.clef === 'treble' ? 'clé de sol' : 'clé de fa'} (${NAMES[n.d % 7]}${octFr(n.d)})`;
+      store.miss[label] = (store.miss[label] || 0) + 1;
+    }
+    logJ(`ligne : ${fullName(n)} → ${n.state === 'ok' ? 'JUSTE' : n.state === 'bad' ? 'FAUX (' + itemName(n.said) + ')' : 'pas entendu'}`);
+  });
+  save(); hud();
+  if (run.total && run.done >= run.total) { $('fnext').hidden = true; finish(); return; }
+  nextLineOrNote();
+  say('Lis la ligne à ton rythme, puis « Terminé ».', '');
+}
 
 // ---------- Dessin ----------
 function setTag() {
@@ -313,9 +394,9 @@ function draw() {
   const box = $('staff');
   box.innerHTML = '';
   if (!VFl) { box.textContent = 'Chargement de la partition…'; return; }
-  const l = run.line, line = run.cfg.mode === 'line';
+  const l = run.line, line = isLine(), labels = isFree() && run.free && run.free.shown;
   const one = line && !l.notes.some(n => n.m === 1);
-  const W = line ? (one ? 400 : 620) : 230, H = 180;
+  const W = line ? (one ? 400 : 620) : 230, H = labels ? 215 : 180;
   const r = new VFl.Renderer(box, VFl.Renderer.Backends.SVG);
   r.resize(W, H);
   const ctx = r.getContext();
@@ -323,12 +404,17 @@ function draw() {
   st.addClef(l.clef).addKeySignature(VFKEY[l.sig]);
   if (line && run.cfg.rhythm) st.addTimeSignature('4/4');
   st.setContext(ctx).draw();
-  const col = { todo: '#171a2b', cur: '#e8452c', ok: '#13936f', bad: '#e8452c' };
+  const col = { todo: '#171a2b', cur: '#e8452c', ok: '#13936f', bad: '#e8452c', miss: '#8a90a6' };
   const tick = [];
   l.notes.forEach((n, i) => {
     if (i > 0 && n.m !== l.notes[i - 1].m) tick.push(new VFl.BarNote());
     const sn = new VFl.StaveNote({ keys: [VF[n.d % 7] + '/' + Math.floor(n.d / 7)], duration: n.dur, clef: l.clef, auto_stem: true });
     if (n.sign) sn.addModifier(new VFl.Accidental(n.sign), 0);
+    if (labels && n.label) {
+      const an = new VFl.Annotation(n.label).setFont('Inter, sans-serif', 12).setVerticalJustification(VFl.Annotation.VerticalJustify.BOTTOM);
+      an.setStyle && an.setStyle({ fillStyle: col[n.state] || col.todo });
+      sn.addModifier(an, 0);
+    }
     const c = col[n.state] || col.todo;
     sn.setStyle({ fillStyle: c, strokeStyle: c });
     sn.setLedgerLineStyle && sn.setLedgerLineStyle({ strokeStyle: '#171a2b' });
@@ -352,14 +438,14 @@ function draw() {
   svg.removeAttribute('width'); svg.removeAttribute('height'); svg.style.width = '100%'; svg.style.height = 'auto';
   svg.style.maxHeight = line ? '' : '190px';
   svg.style.margin = '0 auto';
-  box.setAttribute('aria-label', run.cfg.mode === 'line' ? 'Ligne de partition' : 'Note sur la portée');
+  box.setAttribute('aria-label', line ? 'Ligne de partition' : 'Note sur la portée');
 }
 
 // ---------- Son ----------
 let ac = null;
 function unlockAudio() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) {} }
 function play(n) {
-  if (!run.cfg.sound || !ac || run.cfg.input === 'piano') return;
+  if (!run.cfg.sound || !ac || run.cfg.input !== 'voice') return;
   try {
     const midi = 12 * (Math.floor(n.d / 7) + 1) + SEMI[n.d % 7] + n.alt;
     const f = 440 * 2 ** ((midi - 69) / 12), t = ac.currentTime;
@@ -370,15 +456,16 @@ function play(n) {
 }
 
 // ---------- Réponses ----------
-function expected(n) { return { l: n.d % 7, a: n.alt, u: run.cfg.mode === 'line' && run.cfg.rhythm && run.cfg.input !== 'piano' ? n.dur : null }; }
+function expected(n) { return { l: n.d % 7, a: n.alt, u: isLine() && run.cfg.rhythm && run.cfg.input === 'voice' ? n.dur : null }; }
 function judge(item, n) {
+  if (item.midi != null) { const ok = item.midi === noteMidi(n); return { letterOk: ok || (item.midi - noteMidi(n)) % 12 === 0, accOk: true, durOk: true, ok, missingDur: false, octaveOnly: !ok && (item.midi - noteMidi(n)) % 12 === 0 }; }
   const e = expected(n);
   const letterOk = item.l === e.l;
   const accOk = e.a === 0 ? (item.a === null || item.a === 0) : item.a === e.a;
   const durOk = e.u === null || item.u === e.u;
   return { letterOk, accOk, durOk, ok: letterOk && accOk && durOk, missingDur: e.u !== null && item.u === null };
 }
-const fullName = n => noteName(n) + (run.cfg.mode === 'line' && run.cfg.rhythm ? ' ' + DURNAME[n.dur] : '');
+const fullName = n => noteName(n) + (isLine() && run.cfg.rhythm ? ' ' + DURNAME[n.dur] : '');
 
 function startClock() { if (!run.t0) run.t0 = performance.now(); }
 
@@ -392,6 +479,7 @@ function logJ(e) {
 }
 function answer(item) {
   if (!run || run.over) return 'ignored';
+  if (isFree()) { if (!run.free.shown) { startClock(); run.free.btn.push(item); showFreeHeard(); if (run.free.btn.length >= run.line.notes.length) finishLine(); } return 'ok'; }
   const n = current(); if (!n) return 'ignored';
   startClock();
   const j = judge(item, n);
@@ -405,6 +493,12 @@ function answer(item) {
     return 'ok';
   }
   if (j.letterOk && j.accOk && j.missingDur) { say('Bonne note. Et la figure ?', ''); return 'partial'; }
+  if (j.octaveOnly) {
+    run.triesHere++; run.errors++; flash('bad');
+    say(`Bonne note, mais pas à la bonne octave : il fallait ${noteName(n)}${octFr(n.d)}.`, 'bad');
+    if (run.cfg.reveal && run.triesHere >= 2) $('hint').textContent = `Elle est ${item.midi > noteMidi(n) ? 'plus grave' : 'plus aiguë'} que celle que tu as jouée.`;
+    hud(); return 'bad';
+  }
   run.triesHere++; run.errors++;
   const label = `${noteName(n)} · ${n.clef === 'treble' ? 'clé de sol' : 'clé de fa'} (${NAMES[n.d % 7]}${octFr(n.d)})`;
   store.miss[label] = (store.miss[label] || 0) + (run.triesHere === 1 ? 1 : 0); save();
@@ -460,7 +554,7 @@ function finish() {
   run.over = true; run.t1 = performance.now(); hud();
   const secs = elapsed(), per = secs / run.done, pct = Math.round(100 * run.first / run.done);
   const c = run.cfg;
-  const cfgTxt = [c.mode === 'line' ? 'partition' : 'notes', c.clef === 'both' ? 'sol+fa' : c.clef === 'treble' ? 'sol' : 'fa', c.accid ? 'altér.' : '', c.rhythm && c.mode === 'line' ? 'rythme' : ''].filter(Boolean).join(' · ');
+  const cfgTxt = [c.mode === 'free' ? 'lecture libre' : c.mode === 'line' ? 'partition' : 'notes', c.clef === 'both' ? 'sol+fa' : c.clef === 'treble' ? 'sol' : 'fa', c.accid ? 'altér.' : '', c.rhythm && c.mode !== 'notes' ? 'rythme' : ''].filter(Boolean).join(' · ');
   const prev = store.hist.filter(h => h.cfg === cfgTxt);
   const best = prev.length ? Math.min(...prev.map(h => h.per)) : null;
   const d = new Date();
@@ -505,6 +599,7 @@ function noteUnheard(t) {
 // phraseUsed = nombre de mots déjà traités dans la phrase en cours
 function handleText(text, final, slow) {
   clearTimeout(timer);
+  if (isFree()) { freeText(text, final); return; }
   if (final) {
     const now = Date.now();
     if (text.trim() === lastFinal && now - lastFinalT < 1500 && phraseUsed === 0 && skipInWord === 0) return; // doublon de Safari
@@ -545,12 +640,13 @@ function handleText(text, final, slow) {
 function setMicUI(on) {
   listening = on;
   $('mic').classList.toggle('on', on);
-  $('micTxt').textContent = on ? 'J\'écoute… (arrêter)' : (S.input === 'piano' ? 'Écouter le piano' : 'Parler');
+  $('micTxt').textContent = on ? (S.input === 'midi' ? 'Piano relié' : 'J\'écoute… (arrêter)') : (S.input === 'piano' ? 'Écouter le piano' : S.input === 'midi' ? 'Relier le piano' : 'Parler');
 }
 
 function micClick() {
   unlockAudio();
   if (S.input === 'piano') { pianoClick(); return; }
+  if (S.input === 'midi') { midiClick(); return; }
   if (!dict) { say('La voix n\'est pas disponible ici. Utilise les boutons en dessous.', 'bad'); return; }
   if (dict.active()) { dict.stop().catch(() => {}); return; }
   resetPhrase();
@@ -568,6 +664,41 @@ function micClick() {
    });
 }
 let useLang = true;
+// ---------- Mode piano relié (MIDI) : les touches enfoncées arrivent directement, sans micro ----------
+let midiAcc = null;
+function midiNoteOn(m) {
+  if (!run || run.over) return;
+  const n = current() || (run.line && run.line.notes[0]); if (!n) return;
+  const [l, a] = pcName(((m % 12) + 12) % 12, n.sig);
+  $('heard').textContent = `Touche jouée : ${NAMES[l]}${altWord(a)} ${Math.floor(m / 12) - 2}`;
+  lastRaw = `touche MIDI ${m}`;
+  answer({ l, a, u: null, midi: m });
+}
+function midiList() {
+  const names = midiAcc ? Array.from(midiAcc.inputs.values()).map(i => i.name) : [];
+  $('lvlWrap').hidden = false; $('lvl').style.width = names.length ? '100%' : '0%';
+  $('lvlName').textContent = names.length ? 'Piano détecté : ' + names.join(', ') : 'Aucun piano détecté. Branche le câble USB du piano à l\'ordinateur (prise « USB COMPUTER » du Roland), allume le piano, puis appuie de nouveau sur le bouton.';
+  return names.length;
+}
+function midiClick() {
+  if (!navigator.requestMIDIAccess) { say('Ce navigateur ne sait pas lire un piano relié. Ouvre la page dans Chrome ou Edge sur l\'ordinateur.', 'bad'); return; }
+  navigator.requestMIDIAccess().then(acc => {
+    midiAcc = acc;
+    const hook = () => acc.inputs.forEach(inp => {
+      inp.onmidimessage = e => {
+        const [st, note, vel] = e.data;
+        if ((st & 0xf0) === 0x90 && vel > 0) midiNoteOn(note);
+      };
+    });
+    hook();
+    acc.onstatechange = () => { hook(); midiList(); };
+    const k = midiList();
+    setMicUI(true); $('micTxt').textContent = k ? 'Piano relié' : 'Chercher le piano';
+    startClock();
+    say(k ? 'Joue la note sur ton piano.' : 'Je ne vois pas encore ton piano.', k ? '' : 'bad');
+  }).catch(() => say('Accès au piano refusé. Clique sur le cadenas à gauche de l\'adresse et autorise « Appareils MIDI ».', 'bad'));
+}
+
 // Indicateur de niveau : montre si le micro par défaut capte vraiment quelque chose
 let meter = null;
 async function startMeter() {
@@ -715,7 +846,7 @@ function browserDictation(SR) {
   else try {
     dict = window.claude && window.claude.use ? await window.claude.use('dictation') : null;
   } catch (e) { dict = null; }
-  if (!dict) { $('mic').hidden = true; say('Dis la note dans le champ (micro du clavier), ou touche les boutons.', ''); $('micNote').textContent = 'Le bouton « Parler » n\'existe pas dans ce navigateur ou cette application (iPhone, Safari, appli Claude). Utilise le champ sous la portée avec le micro du clavier, ou les boutons. Sur ordinateur, Chrome ou Edge donnent le bouton « Parler ».'; return; }
+  if (!dict) { $('mic').hidden = S.input === 'voice'; say('Dis la note dans le champ (micro du clavier), ou touche les boutons.', ''); $('micNote').textContent = 'Le bouton « Parler » n\'existe pas dans ce navigateur ou cette application (iPhone, Safari, appli Claude). Utilise le champ sous la portée avec le micro du clavier, ou les boutons. Sur ordinateur, Chrome ou Edge donnent le bouton « Parler ».'; return; }
   dict.onPartial(({ text }) => { if (text) handleText(text, false); });
   dict.onFinal(({ text, alts }) => {
     // Si la meilleure hypothèse ne contient aucune note, on prend la suivante qui en contient.
@@ -734,7 +865,7 @@ function browserDictation(SR) {
 
 // ---------- Boutons ----------
 function renderPad() {
-  const rh = S.mode === 'line' && S.rhythm;
+  const rh = S.mode !== 'notes' && S.rhythm;
   $('alts').innerHTML = [['1', '♯ dièse'], ['-1', '♭ bémol'], ['0', '♮ bécarre']].map(([v, t]) => `<button type="button" data-a="${v}" class="${String(pending.a) === v ? 'arm' : ''}">${t}</button>`).join('');
   $('durs').hidden = !rh;
   $('durs').innerHTML = DURS.map(([v, t]) => `<button type="button" data-u="${v}" class="${pending.u === v ? 'arm' : ''}">${t}</button>`).join('');
@@ -771,7 +902,7 @@ document.querySelector('.presets').addEventListener('click', e => {
 });
 
 function persist() { store.settings = S; save(); }
-['input', 'mode', 'clef', 'ledger', 'len'].forEach(id => { $(id).value = S[id]; $(id).addEventListener('change', () => { S[id] = $(id).value; if (id === 'input') { stopPiano(); if (dict && dict.active()) dict.stop().catch(() => {}); $('mic').hidden = false; $('micTxt').textContent = S.input === 'piano' ? 'Écouter le piano' : 'Parler'; } persist(); renderPad(); newRun(); }); });
+['input', 'mode', 'clef', 'ledger', 'len'].forEach(id => { $(id).value = S[id]; $(id).addEventListener('change', () => { S[id] = $(id).value; if (id === 'input') { stopPiano(); if (dict && dict.active()) dict.stop().catch(() => {}); $('mic').hidden = false; $('micTxt').textContent = S.input === 'piano' ? 'Écouter le piano' : S.input === 'midi' ? 'Relier le piano' : 'Parler'; } persist(); renderPad(); newRun(); }); });
 $('sig').innerHTML = KEYS.map(([s, t]) => `<option value="${s}">${t}${s ? ' (' + Math.abs(s) + (s > 0 ? '♯' : '♭') + ')' : ''}</option>`).join('');
 $('sig').value = S.sig;
 $('sig').addEventListener('change', () => { S.sig = +$('sig').value; persist(); newRun(); });
@@ -780,6 +911,14 @@ $('mixKeys').addEventListener('change', () => { S.mixKeys = $('mixKeys').checked
 ['octave', 'accid', 'rhythm', 'reveal', 'sound'].forEach(id => { $(id).checked = S[id]; $(id).addEventListener('change', () => { S[id] = $(id).checked; persist(); renderPad(); if (id === 'accid' || id === 'rhythm') newRun(); else run.cfg[id] = S[id]; }); });
 
 $('mic').addEventListener('click', micClick);
+$('fdone').addEventListener('click', () => { if (isFree()) finishLine(); });
+$('fnext').addEventListener('click', () => { if (isFree()) nextFree(); });
+$('freeRes').addEventListener('click', e => {
+  const b = e.target.closest('button[data-i]'); if (!b || !isFree()) return;
+  const n = run.line.notes[+b.dataset.i];
+  n.state = n.state === 'ok' ? (n.said ? 'bad' : 'miss') : 'ok';
+  renderFree();
+});
 // Champ texte : marche avec la dictée du clavier de l'iPhone (ou en tapant)
 let clrT;
 $('say').addEventListener('focus', unlockAudio);
@@ -803,6 +942,7 @@ $('clearMiss').addEventListener('click', () => { store.miss = {}; save(); render
 document.addEventListener('keydown', e => {
   if (e.target.closest('select,input')) return;
   if (e.code === 'Space' && !e.repeat && !e.target.closest('button')) { e.preventDefault(); micClick(); }
+  if (e.key === 'Enter' && isFree() && !e.target.closest('button')) { e.preventDefault(); run.free.shown ? nextFree() : finishLine(); }
 });
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => run && draw(), 200); });
 
@@ -811,5 +951,5 @@ newRun();
 if (!window.Vex) addEventListener('load', () => run && draw());
 
 // pour les tests
-window.__lecture = { parse, keyAlter, judge: (it, n) => judge(it, n), get run() { return run; }, answer, handleText, noteName };
+window.__lecture = { midiNoteOn, nextFree, finishLine, parse, keyAlter, judge: (it, n) => judge(it, n), get run() { return run; }, answer, handleText, noteName };
 }
